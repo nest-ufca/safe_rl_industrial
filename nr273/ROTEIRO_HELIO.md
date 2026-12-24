@@ -1,33 +1,31 @@
-# Hélio · Roteiro da próxima etapa da IC
+# Da comparação entre MARLSafe e Oracle à sua proposta
 
-## Pergunta de pesquisa
+Hélio, os gráficos mostram os resultados que obtivemos ao retreinar o **MARLSafe**, proposto no artigo do SBrT, e compará-lo com o **Oracle-Escolha** no novo cenário industrial.
 
-Como dividir 273 PRBs entre eMBB, URLLC e mMTC com poucas operações por TTI, protegendo os pacotes URLLC e mantendo a vazão efetiva da célula?
+**Como se aproximar do desempenho do Oracle com menor custo computacional, protegendo o URLLC e mantendo a vazão dos demais serviços?**
 
-O artigo do SBrT é o ponto de partida. A nova avaliação usa o MARLSafe retreinado no cenário C, com a recompensa original. O Oracle-Escolha serve de referência para entender as decisões possíveis em cada TTI. O desafio da IC é criar uma regra de cotas de baixo custo.
+## Compare duas decisões
 
-## Para a próxima reunião
+- **Cotas entre os slices.** Como cada método divide os 273 PRBs entre eMBB, URLLC e mMTC? Que informações usa para decidir?
+- **Escalonamento dentro de cada slice.** Em que situações cada método escolhe Round Robin, Proportional Fair ou Maximum Throughput para a O-DU distribuir os PRBs entre os usuários?
 
-1. **Recalcule as curvas.** Siga o [guia de uso](GUIA_DE_USO.md) até a seção 2. No gráfico global, observe o que muda entre 16, 18, 20 e 22 Mbps/UE. Leia também o gráfico de prazo por pacote. Por que os dois percentuais diferem?
-2. **Confira um caso.** Rode o canal 121 com 20 Mbps/UE. Compare as duas linhas do seu CSV com as mesmas linhas da referência. Se houver divergência, registre as versões, o comando e a saída.
-3. **Explique o primeiro TTI.** Monte uma tabela com a cota de PRBs, a capacidade média por UE e os pacotes completos de cada slice. Verifique se a soma das cotas fecha em 273. Qual requisito explica a violação, mesmo quando há capacidade suficiente no URLLC? O exemplo de leitura está na seção 4 do guia.
+No [canal 121 a 20 Mbps/UE](GUIA_DE_USO.md#4-testar-um-canal), observe o **URLLC no TTI 0** e o **eMBB no TTI 30**. No primeiro caso, mudou a cota. No segundo, mudou o escalonador. Como você investigaria o efeito de cada decisão na vazão, no atraso e nas violações?
 
-Traga a tabela e uma hipótese. Se a instalação impedir o teste, traga a mensagem de erro e a leitura dos gráficos. As etapas seguintes serão discutidas ao longo de outras reuniões.
+Lembre que as filas podem evoluir de forma diferente em cada método. O [Oracle](oracle_inter/README.md) conhece o canal e as chegadas do TTI atual. Que informações sua proposta teria no momento da decisão?
 
-## Depois da primeira conferência
+## Pense no seu algoritmo
 
-- **Investigue antes de programar.** Compare estados com capacidade eMBB insuficiente e estados com pacotes URLLC perto do prazo. Leia trabalhos sobre alocação de cotas com informação de fila e canal. Para cada método, registre as informações exigidas, a prioridade de QoS e o custo da decisão.
-- **Proponha uma regra inter-slice.** Escreva o pseudocódigo e explicite quais medições já existem quando a decisão é tomada. A saída são três inteiros não negativos que somam 273. Explique como agir quando a demanda conjunta não cabe no TTI. Preserve a prioridade do URLLC.
-- **Controle a comparação.** Implemente a regra num módulo separado. Reutilize RR, PF ou MT. Comece com uma regra intra-slice declarada e mantenha as duas referências intactas. Para atribuir um ganho ao inter-slice, faça também uma comparação controlada com a mesma informação e o mesmo intra-slice. Um novo escalonador intra-slice fica como trabalho futuro.
-- **Meça qualidade e custo.** Registre quantas alternativas a proposta examina, mediana e percentil 95 do tempo por decisão. Use a mesma máquina e exclua geração do canal, leitura de arquivos e compilação inicial. Apresente violações, prazos por pacote, vazão e atraso por slice.
-- **Separe desenvolvimento e avaliação.** Use canais novos a partir de 191 para ajustar a proposta. Os 100 canais de referência já foram analisados. Após fixar a regra, combine com o orientador uma avaliação independente em canais ainda não usados. Preserve 91 a 100 para a reserva.
+Decida se vale a pena mudar as cotas, a escolha dos escalonadores ou as duas decisões. Você pode explorar **uma heurística ou uma técnica de aprendizagem de máquina**.
 
-## Onde investigar
+Na próxima conversa, podemos discutir uma hipótese sua, o exemplo que a motivou e como testá-la. A implementação pode vir depois.
 
-| Pergunta | Arquivos |
-|---|---|
-| Onde mudam os requisitos, o canal e as chegadas? | [Configuração](env_config/industrial_nr273_c_23.yml), [entradas pareadas](marl_100.py), [tráfego](traffics/industrial.py) |
-| Como os PRBs viram bits e como o prazo é medido? | [MCS](channels/nr_mcs.py), [TBS](channels/nr_tbs.py) e [filas FIFO](sixg_radio_mgmt/sixg_radio_mgmt/timed_ues.py) |
-| Onde o MARLSafe divide os PRBs? | [MARLSafe](agents/marl_safe.py), em `obs_space_format` e `action_format`. Veja `player_0`, `scores_to_rbs` e [RR, PF e MT](agents/common.py). |
-| Onde o Oracle compara e aplica as cotas? | [Descrição](oracle_inter/README.md), [busca](oracle_inter/escolha.py) e [laço de decisão](oracle_inter/avaliar.py) |
-| Como os números foram obtidos? | [Métricas por TTI](referencias_ic.py), [por pacote](metricas_tti.py), [gráficos](graficos_ic.py) e [protocolo](CENARIO_C.md) |
+<details>
+<summary>Onde encontrar as decisões no código</summary>
+
+Nos históricos `.npz`, compare `rbs_per_slice` (cotas) e `intra_actions` (0 para RR, 1 para PF e 2 para MT). A ordem é eMBB, URLLC e mMTC. Quando a cota é zero, nenhum PRB é distribuído, mesmo que haja um código de ação registrado.
+
+- [Observações e ações do MARLSafe](agents/marl_safe.py) e [escalonadores da O-DU](agents/common.py)
+- [Escolha do Oracle](oracle_inter/escolha.py) e [aplicação da decisão](oracle_inter/avaliar.py)
+- [Cenário, métricas e critérios de comparação](CENARIO_C.md)
+
+</details>
