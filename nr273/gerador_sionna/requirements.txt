@@ -1,0 +1,5 @@
+# Ambiente separado do Python 3.10 do MARLSafe. Testado em Python 3.11 x64.
+numpy==2.4.6
+scipy==1.17.1
+torch==2.16.0
+sionna-no-rt==2.2.1

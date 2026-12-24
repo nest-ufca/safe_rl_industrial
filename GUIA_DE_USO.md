@@ -1,5 +1,11 @@
 # Guia de uso do `safe_rl_industrial`
 
+## Iniciação científica · Cenário C com 273 PRBs
+
+Para trabalhar com o MARLSafe retreinado e o Oracle-Escolha, comece pelo [roteiro do Hélio](nr273/ROTEIRO_HELIO.md) e pelo [guia de instalação e testes](nr273/GUIA_DE_USO.md). Execute essa versão em [nr273/](nr273/README.md). Ela usa canais Sionna gerados em memória e um ambiente próprio.
+
+## Experimento original do SBrT
+
 ## 1. Objetivo
 
 Este guia orienta a instalação, a leitura e a execução do código usado no

@@ -1,5 +1,11 @@
 # Safe RL Industrial
 
+## Iniciação científica · Cenário C com 273 PRBs
+
+Para trabalhar com o MARLSafe retreinado e o Oracle-Escolha, comece pelo [roteiro do Hélio](nr273/ROTEIRO_HELIO.md) e pelo [guia de instalação e testes](nr273/GUIA_DE_USO.md). Execute essa versão em [nr273/](nr273/README.md). Ela usa canais Sionna gerados em memória e um ambiente próprio.
+
+## Experimento original do SBrT
+
 Código de pesquisa usado no estudo de proteção de serviços URLLC em um cenário
 de Indústria 4.0 com *network slicing* e aprendizagem por reforço.
 

@@ -1,0 +1,46 @@
+---
+basestations:
+  max_number_basestations: 1
+  bandwidths: [100000000]  # Effective Hz in the scheduler
+  carrier_frequencies: [6000000000]  # Hz in the recorded channel
+  num_available_rbs: [100]  # Abstract frequency allocations
+slices:
+  max_number_slices: 3
+  slice_req:
+    embb:
+      arrival_model: poisson_packets
+      number_ues: 30
+      ue_throughput: 20
+      offered_mbps: 20
+      latency: 30  # ms
+      packet_bytes: 1250
+      strict_deadline: false
+    urllc:
+      arrival_model: poisson_packets  # A. Optional B: periodic
+      period_us: 1000  # B only, one message per UE every 1 ms
+      # phase_counts: [10, 10, 10, 10]  # B, default evenly distributed
+      number_ues: 40
+      ue_throughput: 5
+      offered_mbps: 5  # Poisson only. Kept for paired RNG draws in B.
+      latency: 1
+      packet_bytes: 40
+      strict_deadline: true
+    mmtc:
+      arrival_model: poisson_packets  # Conditional on activation at each TTI
+      number_ues: 30
+      ue_throughput: 0.1
+      offered_mbps: 0.1  # Conditional on active state
+      latency: 50
+      packet_bytes: 64
+      strict_deadline: false
+      active_probability: 0.5
+ues:
+  max_number_ues: 100
+  buffer_bytes: 8388608  # Per UE, 8 MiB
+  max_age_ms: 100
+simulation:
+  simu_name: industrial_tti_a_packets
+  tti_us: 250
+  max_number_steps: 1000
+  max_number_episodes: 100
+  hist_root_path: "simu_results_etapa1/"

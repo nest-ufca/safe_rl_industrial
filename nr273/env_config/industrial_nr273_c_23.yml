@@ -1,0 +1,84 @@
+---
+# Metas eMBB de 10, 12, 14, 16, 18, 20, 22 e 23 Mbps/UE em três épocas.
+# Cenário C com oferta média eMBB igual à meta definida em cada episódio.
+# Sionna gera o canal NR em memória e lê apenas as posições dos arquivos antigos.
+channel:
+  grid: nr273  # nr273 usa SCS de 30 kHz. Para a grade legacy100 use industrial_ic.yml.
+  model: sionna  # quadriga lê canais prontos | sionna lê ou gera canais industriais
+  generation_mode: online  # offline lê sim_N.mat | online gera um canal por episódio (Sionna)
+  scenario: InF-DH  # InF-DH tem obstáculos densos | InF-SH tem obstáculos esparsos
+  seed: 10  # Sionna usa a semente e o índice para repetir o canal. Faixa de 0 a 4294967295.
+  # No Sionna online, false gera em memória a cada episódio, sem gravar.
+  # true salva o primeiro .mat e o reutiliza ao repetir o índice. Em offline use false.
+  cache: false
+  directory: null  # Pasta de leitura ou cache. null usa o padrão. Online sem cache ignora a pasta.
+  positions_dir: referencia/posicoes  # Online, null sorteia posições. Uma pasta reutiliza posUEs do QuaDRiGa.
+  # Em offline, positions_dir confere as posições se houver uma pasta indicada.
+  # Pastas relativas partem da raiz do simulador. No Sionna, directory pode incluir o perfil.
+  # A pasta da linha de comando tem prioridade sobre a variável de ambiente e o YAML.
+  # Use QUADRIGA_CHANNEL_DIR ou SIONNA_CHANNEL_DIR. SIONNA_PYTHON indica o Python do gerador.
+
+basestations:
+  max_number_basestations: 1  # Uma estação neste cenário
+  bandwidths: [100000000]  # Hz. 10000000 no QuaDRiGa hall_2 | 100000000 no Sionna
+  carrier_frequencies: [6000000000]  # Hz. Mesma portadora do canal
+  num_available_rbs: [273]  # 273 PRBs de 360 kHz. Ocupação de 98,28 MHz em 100 MHz nominais.
+
+radio:
+  mode: matched  # Obrigatório nesta grade. O ruído usa 360 kHz por PRB.
+  precoder: mrt  # mrt combina as antenas por máxima razão | legacy reproduz o cálculo antigo
+  tx_dbm: 30  # Potência total da estação em dBm. Calibração com 20, 23, 26 e 30.
+  density_dbm_hz: -174  # Densidade de ruído em dBm/Hz
+  noise_figure_db: 9  # Figura de ruído em dB, não negativa
+  # nr273 exige MCS. Uma camada e 7 símbolos por decisão, com 6 RE de DM-RS por PRB.
+  # A curva de 640 bits só seleciona o MCS. O TBS varia com o número de PRBs.
+  mcs_block_bits: 640  # 456 | 640 | 4096 bits. Escolhe a curva de erro pelo tamanho do bloco.
+  mcs_bler_target: 0.10  # 0.10 ou 0.01. Meta de erro de bloco de 10% ou 1%.
+
+slices:
+  max_number_slices: 3  # eMBB, URLLC e mMTC. A soma dos usuários deve ser 100.
+  # poisson_packets sorteia pacotes por TTI. poisson_mbps sorteia uma taxa em Mbps.
+  # periodic envia um pacote por período e só vale para URLLC.
+  slice_req:
+    embb:
+      arrival_model: poisson_packets  # poisson_packets | poisson_mbps (legado)
+      number_ues: 20  # Usuários do slice
+      ue_throughput: 10  # Requisito em Mbps por UE
+      offered_mbps: 10  # Mbps/UE iniciais. O treino ajusta a média antes de cada episódio.
+      oferta_igual_meta: true  # true acompanha a meta. false mantém a oferta inicial fixa.
+      paired_layers: 92  # De 1 a 100 fluxos pareados. Remova ambas as chaves paired_* para desativar.
+      paired_unit_mbps: 0.25  # Mbps por fluxo. A oferta máxima é paired_layers × paired_unit_mbps.
+      latency: 30  # Prazo em ms, múltiplo do TTI
+      packet_bytes: 1250  # Tamanho de cada pacote em bytes
+      strict_deadline: false  # false admite saída no prazo exato | true exige saída antes do prazo
+    urllc:
+      arrival_model: poisson_packets  # poisson_packets | periodic | poisson_mbps (legado)
+      period_us: 1000  # Apenas periodic. Período positivo múltiplo de tti_us.
+      # phase_counts: [10, 10, 10, 10]  # UEs por fase em periodic. Soma = number_ues. Ausente = distribuição uniforme.
+      number_ues: 30  # Usuários do slice
+      ue_throughput: 5  # Requisito em Mbps por UE
+      offered_mbps: 5  # Mbps por UE para Poisson. Em periodic a oferta depende do período e do pacote.
+      latency: 1  # Prazo em ms
+      packet_bytes: 40  # Bytes por pacote
+      strict_deadline: true  # true exige atraso inferior a 1 ms
+    mmtc:
+      arrival_model: poisson_packets  # poisson_packets | poisson_mbps (legado)
+      number_ues: 50  # Usuários do slice
+      ue_throughput: 0.1  # Referência em Mbps por UE
+      offered_mbps: 0.1  # Mbps por UE ativo
+      latency: 50  # Prazo em ms
+      packet_bytes: 64  # Bytes por pacote
+      strict_deadline: false  # false aceita a entrega no instante do prazo
+      active_probability: 0.5  # Probabilidade de atividade entre 0 e 1
+
+ues:
+  max_number_ues: 100  # Total de usuários no canal
+  buffer_bytes: 8388608  # Bytes por usuário, pelo menos um pacote
+  max_age_ms: 100  # Idade máxima em ms
+
+simulation:
+  simu_name: industrial_nr273  # Identificador do cenário nos históricos
+  tti_us: 250  # Meio slot de 30 kHz. A hipótese de 7 símbolos mantém a janela URLLC de 3 TTIs.
+  max_number_steps: 1000  # TTIs por episódio. Sionna aceita de 1 a 1000.
+  max_number_episodes: 100  # Limite padrão, pode ser ajustado pelo treino ou avaliador
+  hist_root_path: "simu_results_nr273/"  # Pasta de saída relativa ao projeto

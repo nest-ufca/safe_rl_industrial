@@ -1,0 +1,10 @@
+# Calibração do Oracle-RR. Parâmetros restantes em industrial_nr273.yml.
+tx_dbm: 30  # Potência total da estação em dBm
+meta_embb: 8  # Capacidade média mínima em Mbps/UE. A oferta continua em 14.
+# Em cada linha, UEs eMBB, URLLC e mMTC, nessa ordem. Soma obrigatória de 100.
+# Este piloto migra apenas de eMBB e URLLC para mMTC. Referência de 30, 40 e 30.
+cenarios:
+  A: [25, 40, 35]
+  B: [20, 40, 40]
+  C: [20, 30, 50]
+  D: [15, 30, 55]
