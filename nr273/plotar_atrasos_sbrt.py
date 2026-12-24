@@ -8,7 +8,6 @@ o atraso médio de buffer de eMBB e URLLC, além do atraso de mMTC.
 O script usa as unidades do simulador e apresenta o atraso em ms.
 """
 
-from channels.radio import Link
 import argparse
 import csv
 import re
@@ -16,19 +15,26 @@ import sys
 from pathlib import Path
 
 import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import yaml
-from metricas_tti import packet_metrics, aggregate_packets
+from metricas_tti import aggregate_packets, packet_metrics
 
+from channels.radio import Link
+
+plt.switch_backend("Agg")
 
 DELAYS = (0, 1, 5)
 DELAY_COLORS = {0: "#31678d", 1: "#c06836", 5: "#3a826e", 10: "#795892"}
 SLICES = ("embb", "urllc", "mmtc")
 SLICE_LABELS = ("eMBB", "URLLC", "mMTC")
-CHECKS = ("embb_capacidade", "embb_atraso", "urllc_capacidade", "urllc_atraso", "mmtc_atraso")
+CHECKS = (
+    "embb_capacidade",
+    "embb_atraso",
+    "urllc_capacidade",
+    "urllc_atraso",
+    "mmtc_atraso",
+)
 EPISODE_FILE = re.compile(r"(ep|sim)_(\d+)\.npz")
 
 
@@ -47,7 +53,9 @@ def find_episodes(root, interval, delays=DELAYS):
         if not episodes:
             raise ValueError(f"Sem históricos selecionados em {folder}.")
         if len({name.split("_")[0] for name in episodes}) != 1:
-            raise ValueError(f"Use um padrão de nome por rodada em {folder}, ep_N ou sim_N.")
+            raise ValueError(
+                f"Use um padrão de nome por rodada em {folder}, ep_N ou sim_N."
+            )
         if interval is not None:
             found = {int(EPISODE_FILE.fullmatch(name)[2]) for name in episodes}
             missing = sorted(set(range(interval[0], interval[1] + 1)) - found)
@@ -64,51 +72,92 @@ def find_episodes(root, interval, delays=DELAYS):
     return runs
 
 
+def validate_traffic(archive, config):
+    req = config["slices"]["slice_req"]
+    if "targets_mbps" in archive and not np.array_equal(
+        archive["targets_mbps"],
+        [req[s]["ue_throughput"] for s in ("embb", "urllc", "mmtc")],
+    ):
+        raise ValueError("Metas divergentes do YAML")
+    if "radio_json" in archive:
+        if (
+            "radio" not in config
+            or str(archive["radio_json"])
+            != Link.from_yaml(config["basestations"], config["radio"]).stamp()
+        ):
+            raise ValueError(
+                "Modelo de rádio ou parâmetros divergentes do YAML"
+            )
+    elif (
+        "radio" in config
+        and str(archive.get("channel_class", "")) != "SimpleChannel"
+    ):
+        raise ValueError(
+            "Histórico sem identificação de rádio para o YAML selecionado"
+        )
+    means = archive.get("poisson_means_mbps")
+    for idx, name in enumerate(("embb", "urllc", "mmtc")):
+        model = str(archive.get(f"{name}_arrival_model", "poisson_mbps"))
+        expected = req[name].get("arrival_model", "poisson_mbps")
+        if name == "urllc" and model == "trace_bps":
+            continue
+        if model != expected:
+            raise ValueError(
+                f"Tráfego {name} no histórico ({model}) difere do YAML ({expected})"
+            )
+        if (
+            model.startswith("poisson_")
+            and means is not None
+            and (
+                means[idx]
+                != req[name].get("offered_mbps", req[name]["ue_throughput"])
+            )
+        ):
+            raise ValueError(f"Oferta de tráfego {name} divergente do YAML")
+        if model == "periodic" and (
+            float(archive["urllc_period_us"]) != req[name]["period_us"]
+            or not np.array_equal(
+                archive["urllc_phase_counts"],
+                req[name].get("phase_counts", []),
+            )
+        ):
+            raise ValueError(
+                "Período ou distribuição das fases URLLC diverge do YAML"
+            )
+    if "mmtc_active_probability" in archive.files and (
+        float(archive["mmtc_active_probability"])
+        != req["mmtc"]["active_probability"]
+    ):
+        raise ValueError("Probabilidade de ativação mMTC divergente do YAML")
+
+
 def calculate_episode(path, config):
-    names = ("slice_ue_assoc", "pkt_throughputs", "pkt_effective_thr", "buffer_latencies")
+    names = (
+        "slice_ue_assoc",
+        "pkt_throughputs",
+        "pkt_effective_thr",
+        "buffer_latencies",
+    )
     with np.load(path, allow_pickle=False) as archive:
         missing = set(names) - set(archive.files)
         if missing:
-            raise ValueError(f"{path} não contém {', '.join(sorted(missing))}.")
-        members, capacity, effective, buffer_age = (archive[name] for name in names)
-        arrivals = archive["pkt_incoming"] if "pkt_incoming" in archive.files else None
+            raise ValueError(
+                f"{path} não contém {', '.join(sorted(missing))}."
+            )
+        members, capacity, effective, buffer_age = (
+            archive[name] for name in names
+        )
+        arrivals = (
+            archive["pkt_incoming"]
+            if "pkt_incoming" in archive.files
+            else None
+        )
         if "clock_version" not in archive.files:
-            raise ValueError("Histórico legado. Use o script do projeto original.")
+            raise ValueError(
+                "Histórico legado. Use o script do projeto original."
+            )
+        validate_traffic(archive, config)
         req = config["slices"]["slice_req"]
-        if "targets_mbps" in archive and not np.array_equal(archive["targets_mbps"],[req[s]["ue_throughput"] for s in ("embb","urllc","mmtc")]):
-            raise ValueError("Metas divergentes do YAML")
-        if "radio_json" in archive:
-            if "radio" not in config or str(archive["radio_json"])!=Link.from_yaml(config["basestations"],config["radio"]).stamp():
-                raise ValueError("Modelo de rádio ou parâmetros divergentes do YAML")
-        elif "radio" in config and str(archive.get("channel_class",""))!="SimpleChannel":
-            raise ValueError("Histórico sem identificação de rádio para o YAML selecionado")
-        means = archive.get("poisson_means_mbps")
-        for idx, name in enumerate(("embb", "urllc", "mmtc")):
-            model = str(archive.get(f"{name}_arrival_model", "poisson_mbps"))
-            expected = req[name].get("arrival_model", "poisson_mbps")
-            if name == "urllc" and model == "trace_bps":
-                continue
-            if model != expected:
-                raise ValueError(
-                    f"Tráfego {name} no histórico ({model}) difere do YAML ({expected})"
-                )
-            if (
-                model.startswith("poisson_")
-                and means is not None
-                and (means[idx] != req[name].get("offered_mbps", req[name]["ue_throughput"]))
-            ):
-                raise ValueError(f"Oferta de tráfego {name} divergente do YAML")
-            if model == "periodic" and (
-                float(archive["urllc_period_us"]) != req[name]["period_us"]
-                or not np.array_equal(
-                    archive["urllc_phase_counts"], req[name].get("phase_counts", [])
-                )
-            ):
-                raise ValueError("Período ou distribuição das fases URLLC diverge do YAML")
-        if "mmtc_active_probability" in archive.files and (
-            float(archive["mmtc_active_probability"]) != req["mmtc"]["active_probability"]
-        ):
-            raise ValueError("Probabilidade de ativação mMTC divergente do YAML")
         step_us = int(archive["tti_us"])
         if step_us != config["simulation"]["tti_us"]:
             raise ValueError("Duração do passo divergente do YAML")
@@ -116,28 +165,46 @@ def calculate_episode(path, config):
         capacity_bits = archive["capacity_bits"]
         per_packet = packet_metrics(archive)
 
-    if members.ndim != 3 or members.shape[1] != len(SLICES) or members.shape[0] == 0:
-        raise ValueError(f"{path} precisa ter a associação TTI × 3 slices × UE.")
+    if (
+        members.ndim != 3
+        or members.shape[1] != len(SLICES)
+        or members.shape[0] == 0
+    ):
+        raise ValueError(
+            f"{path} precisa ter a associação TTI × 3 slices × UE."
+        )
     ttis, _, n_ues = members.shape
     for values in (capacity, effective, buffer_age):
-        if values.shape != (ttis, n_ues) or not np.all(np.isfinite(values) & (values >= 0)):
+        if values.shape != (ttis, n_ues) or not np.all(
+            np.isfinite(values) & (values >= 0)
+        ):
             raise ValueError(f"Vazão ou atraso inválido em {path}.")
-    if not np.all((members == 0) | (members == 1)) or np.any(members.sum(axis=1) > 1):
+    if not np.all((members == 0) | (members == 1)) or np.any(
+        members.sum(axis=1) > 1
+    ):
         raise ValueError(f"Associação de UEs inválida em {path}.")
     users = members.sum(axis=2)
     if np.any(users == 0):
-        raise ValueError(f"Cada TTI de {path} precisa ter usuários nos três slices.")
-    packet_bits = np.broadcast_to(np.asarray(packet_bits, dtype=float), (n_ues,))
+        raise ValueError(
+            f"Cada TTI de {path} precisa ter usuários nos três slices."
+        )
+    packet_bits = np.broadcast_to(
+        np.asarray(packet_bits, dtype=float), (n_ues,)
+    )
     if not np.all(np.isfinite(packet_bits) & (packet_bits > 0)):
         raise ValueError(f"Tamanho de pacote inválido em {path}.")
     if arrivals is not None and arrivals.shape != (ttis, n_ues):
-        raise ValueError(f"Tráfego de entrada com dimensão inválida em {path}.")
+        raise ValueError(
+            f"Tráfego de entrada com dimensão inválida em {path}."
+        )
 
     def slice_total(values):
         return (values[:, None, :] * members).sum(axis=2)
 
     capacity_by_slice = slice_total(capacity_bits) / (step_us * users)
-    effective_by_slice = slice_total(effective * packet_bits) / (step_us * users)
+    effective_by_slice = slice_total(effective * packet_bits) / (
+        step_us * users
+    )
     delay_by_slice = slice_total(buffer_age) / users
 
     req = config["slices"]["slice_req"]
@@ -155,12 +222,16 @@ def calculate_episode(path, config):
         "violacao_embb_pct": 100 * float(checks[:, :2].mean()),
         "violacao_urllc_pct": 100 * float(checks[:, 2:4].mean()),
         "violacao_mmtc_pct": 100 * float(checks[:, 4].mean()),
-        "vazao_global_mbps": float((effective * packet_bits).sum(axis=1).mean() / step_us),
+        "vazao_global_mbps": float(
+            (effective * packet_bits).sum(axis=1).mean() / step_us
+        ),
     }
     for name, check in zip(CHECKS, checks.T):
         metrics[f"violacao_{name}_pct"] = 100 * float(check.mean())
     for i, name in enumerate(SLICES):
-        metrics[f"vazao_{name}_mbps_por_ue"] = float(effective_by_slice[:, i].mean())
+        metrics[f"vazao_{name}_mbps_por_ue"] = float(
+            effective_by_slice[:, i].mean()
+        )
         metrics[f"latencia_{name}_ms"] = float(delay_by_slice[:, i].mean())
     metrics.update(per_packet)
     return metrics, members, arrivals, packet_bits
@@ -168,20 +239,32 @@ def calculate_episode(path, config):
 
 def collect_metrics(runs, config):
     by_delay = {delay: [] for delay in runs}
-    for episode in sorted(runs[0], key=lambda name: int(EPISODE_FILE.fullmatch(name)[2])):
+    for episode in sorted(
+        runs[0], key=lambda name: int(EPISODE_FILE.fullmatch(name)[2])
+    ):
         for delay, paths in runs.items():
-            metrics, members, arrivals, bits = calculate_episode(paths[episode], config)
+            metrics, members, arrivals, bits = calculate_episode(
+                paths[episode], config
+            )
             if delay == 0:
-                reference_members, reference_arrivals, reference_bits = members, arrivals, bits
+                reference_members, reference_arrivals, reference_bits = (
+                    members,
+                    arrivals,
+                    bits,
+                )
 
             same_members = np.array_equal(members, reference_members)
             same_bits = np.array_equal(bits, reference_bits)
             traffic = "indisponível"
             if arrivals is not None and reference_arrivals is not None:
                 traffic = (
-                    "igual" if np.array_equal(arrivals, reference_arrivals) else "diferente"
+                    "igual"
+                    if np.array_equal(arrivals, reference_arrivals)
+                    else "diferente"
                 )
-            if delay and (traffic != "igual" or not same_members or not same_bits):
+            if delay and (
+                traffic != "igual" or not same_members or not same_bits
+            ):
                 print(
                     f"Aviso em delay_{delay}/{episode} comparado a delay_0. "
                     f"Tráfego {traffic}, associação igual {same_members}, "
@@ -217,7 +300,11 @@ def collect_metrics(runs, config):
                     row["trafego_vs_0_tti"] == "indisponível" for row in rows
                 ),
                 **{
-                    name: float(np.average([row[name] for row in rows], weights=weights))
+                    name: float(
+                        np.average(
+                            [row[name] for row in rows], weights=weights
+                        )
+                    )
                     for name in metrics
                     if name not in packet_columns
                 },
@@ -256,7 +343,9 @@ def grouped_bars(ax, summary, categories, keys, precision):
 
 def save_plot(fig, axes, output):
     handles, labels = axes.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=len(labels), frameon=False)
+    fig.legend(
+        handles, labels, loc="lower center", ncol=len(labels), frameon=False
+    )
     fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.savefig(output, dpi=180)
     plt.close(fig)
@@ -265,7 +354,11 @@ def save_plot(fig, axes, output):
 def plot_metrics(summary, output):
     width = 13 * max(1, len(summary) / len(DELAYS))
     fig, (by_service, by_requirement) = plt.subplots(
-        1, 2, figsize=(width, 4.8), sharey=True, gridspec_kw={"width_ratios": [4, 5]}
+        1,
+        2,
+        figsize=(width, 4.8),
+        sharey=True,
+        gridspec_kw={"width_ratios": [4, 5]},
     )
     grouped_bars(
         by_service,
@@ -288,7 +381,8 @@ def plot_metrics(summary, output):
         2,
     )
     by_service.set(
-        title="Violações globais e por slice", ylabel="Verificações com violação (%)"
+        title="Violações globais e por slice",
+        ylabel="Verificações com violação (%)",
     )
     by_requirement.set_title("Violações por requisito")
     by_service.set(ylim=(0, 110), yticks=np.arange(0, 101, 20))
@@ -297,7 +391,9 @@ def plot_metrics(summary, output):
     fig, (global_rate, slice_rate, slice_delay) = plt.subplots(
         1, 3, figsize=(width, 4.5), gridspec_kw={"width_ratios": [1, 2, 2]}
     )
-    grouped_bars(global_rate, summary, ("Todos os UEs",), ("vazao_global_mbps",), 2)
+    grouped_bars(
+        global_rate, summary, ("Todos os UEs",), ("vazao_global_mbps",), 2
+    )
     grouped_bars(
         slice_rate,
         summary,
@@ -327,7 +423,8 @@ def write_csv(path, rows):
 
 def main():
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--hist-dir",
@@ -365,8 +462,13 @@ def main():
     args = parser.parse_args()
     if 0 not in args.delays or len(set(args.delays)) != len(args.delays):
         parser.error("--delays deve incluir 0 e usar valores distintos.")
-    if args.episodes is not None and not 0 <= args.episodes[0] <= args.episodes[1]:
-        parser.error("Use um intervalo crescente e não negativo em --episodes.")
+    if (
+        args.episodes is not None
+        and not 0 <= args.episodes[0] <= args.episodes[1]
+    ):
+        parser.error(
+            "Use um intervalo crescente e não negativo em --episodes."
+        )
 
     output_files = (
         "metricas_atrasos.csv",

@@ -1,11 +1,11 @@
 from typing import Optional
 
 import numpy as np
-from channels.channel_source import ChannelSource
 
-from sixg_radio_mgmt import Channel
-from channels.radio import Link, dbm_to_w
 from channels import nr_mcs
+from channels.channel_source import ChannelSource
+from channels.radio import Link, dbm_to_w
+from sixg_radio_mgmt import Channel
 
 
 class QuadrigaChannels(Channel):
@@ -18,7 +18,9 @@ class QuadrigaChannels(Channel):
         root_path: str = "",
         scenario_name: str = "",
     ) -> None:
-        super().__init__(max_number_ues, max_number_basestations, num_available_rbs, rng)
+        super().__init__(
+            max_number_ues, max_number_basestations, num_available_rbs, rng
+        )
         self.thermal_noise_power = 10e-14
         self.transmission_power = 0.1  # 0.1 Watts = 20 dBm
         self.link = None
@@ -36,29 +38,35 @@ class QuadrigaChannels(Channel):
         self.source.validate(self.link, self.max_number_ues, tti_us, steps)
         self.episode_number = -1
 
-    def configure_radio(self,base,radio):
-        if self.max_number_basestations!=1:
+    def configure_radio(self, base, radio):
+        if self.max_number_basestations != 1:
             raise ValueError("O modelo MISO industrial requer uma estação")
-        self.link=Link.from_yaml(base,radio)
+        self.link = Link.from_yaml(base, radio)
         self.transport_bits = None
         self.mcs_history.clear()
-        self.transmission_power=dbm_to_w(self.link.tx_dbm)
-        self.thermal_noise_power=self.link.noise_per_resource
+        self.transmission_power = dbm_to_w(self.link.tx_dbm)
+        self.thermal_noise_power = self.link.noise_per_resource
 
     def radio_export(self):
         if self.link is None:
             return {}
-        data = dict(radio_json=self.link.stamp(), noise_resource_w=self.link.noise_per_resource,
-            power_resource_w=self.link.power_per_resource,width_resource_hz=self.link.width,
-            trace_bandwidth_hz=self.trace_bandwidth_hz,trace_carrier_hz=self.trace_carrier_hz,
-            trace_sample_us=self.sample_us,trace_tx_dbm=self.trace_power_dbm,
-            trace_width_field_hz=self.trace_width_field_hz)
+        data = dict(
+            radio_json=self.link.stamp(),
+            noise_resource_w=self.link.noise_per_resource,
+            power_resource_w=self.link.power_per_resource,
+            width_resource_hz=self.link.width,
+            trace_bandwidth_hz=self.trace_bandwidth_hz,
+            trace_carrier_hz=self.trace_carrier_hz,
+            trace_sample_us=self.sample_us,
+            trace_tx_dbm=self.trace_power_dbm,
+            trace_width_field_hz=self.trace_width_field_hz,
+        )
         if self.source_json is not None:
             data["channel_source_json"] = self.source_json
         if self.link.mcs_block_bits is not None:
-            data["mcs_per_ue"] = np.asarray(self.mcs_history, dtype=np.int8).reshape(
-                -1, self.max_number_ues
-            )
+            data["mcs_per_ue"] = np.asarray(
+                self.mcs_history, dtype=np.int8
+            ).reshape(-1, self.max_number_ues)
         return data
 
     def step(
@@ -82,32 +90,43 @@ class QuadrigaChannels(Channel):
             ]
         return np.array(spectral_efficiencies)
 
-    def calc_spectral_eff(self, sched_decision: np.ndarray, step_number: int) -> np.ndarray:
+    def calc_spectral_eff(
+        self, sched_decision: np.ndarray, step_number: int
+    ) -> np.ndarray:
         if self.link is not None:
             # O resultado guarda somente os recursos de fato alocados.
-            u,b=np.nonzero(sched_decision[0])
-            h=self.episode_channels[0,:,u,b,step_number]
-            out=np.zeros_like(sched_decision,dtype=float)
+            u, b = np.nonzero(sched_decision[0])
+            h = self.episode_channels[0, :, u, b, step_number]
+            out = np.zeros_like(sched_decision, dtype=float)
             if self.link.mcs_block_bits is None:
-                out[0,u,b]=self.link.efficiency(h)
+                out[0, u, b] = self.link.efficiency(h)
             else:
                 # Adaptação local com H(t), independente do atraso do inter-slice.
                 indices = self.link.allocated_mcs(h, u, self.max_number_ues)
-                out[0,u,b] = nr_mcs.efficiency(indices[u])
+                out[0, u, b] = nr_mcs.efficiency(indices[u])
                 self.mcs_history.append(indices)
                 if self.link.nr273:
                     from channels.nr_tbs import bits
-                    self.transport_bits = bits(indices, np.bincount(u, minlength=self.max_number_ues))
+
+                    self.transport_bits = bits(
+                        indices, np.bincount(u, minlength=self.max_number_ues)
+                    )
             return out
         # Compatibilidade bit a bit com os YAML sem a seção radio.
         x = self.episode_channels.shape
-        allocated_rbs_channels = np.zeros((1, self.max_number_ues, x[3]), dtype="complex")
+        allocated_rbs_channels = np.zeros(
+            (1, self.max_number_ues, x[3]), dtype="complex"
+        )
         for u in range(x[2]):
             for rb in range(x[3]):
-                channel_herm = self.episode_channels[:, :, u, rb, step_number].conj()
+                channel_herm = self.episode_channels[
+                    :, :, u, rb, step_number
+                ].conj()
                 channel_norm = np.linalg.norm(channel_herm)
                 w = channel_herm / channel_norm
-                aux = np.dot(self.episode_channels[:, :, u, rb, step_number], w.conj().T)
+                aux = np.dot(
+                    self.episode_channels[:, :, u, rb, step_number], w.conj().T
+                )
                 allocated_rbs_channels[0, u, rb] = aux[0, 0]
 
         # Sum transmitter and receiver antennas, and changing dimensions to
@@ -134,20 +153,34 @@ class QuadrigaChannels(Channel):
         self.trace_power_dbm = float(config["txPowerBS"])
         self.trace_width_field_hz = float(config["widthRB"])
         if self.link is not None:
-            if h.ndim!=5 or h.shape[:2]!=(1,4) or not np.iscomplexobj(h):
+            if h.ndim != 5 or h.shape[:2] != (1, 4) or not np.iscomplexobj(h):
                 raise ValueError("Esperada resposta complexa 4 Tx e 1 Rx")
-            self.link.validate_trace(self.trace_bandwidth_hz,self.trace_carrier_hz,h.shape[3])
-            if self.link.nr273 and self.trace_width_field_hz != self.link.width:
+            self.link.validate_trace(
+                self.trace_bandwidth_hz, self.trace_carrier_hz, h.shape[3]
+            )
+            if (
+                self.link.nr273
+                and self.trace_width_field_hz != self.link.width
+            ):
                 raise ValueError("Largura de PRB incompatível com o rádio")
-            for field,value in (("numOfTxAntEle",4),("numOfRxAntEle",1),("numOfRBs",h.shape[3]),("numTotalOfRBs",h.shape[3]),("numOfUEs",h.shape[2])):
-                if config[field]!=value: raise ValueError(f"Metadado incompatível: {field}")
+            for field, value in (
+                ("numOfTxAntEle", 4),
+                ("numOfRxAntEle", 1),
+                ("numOfRBs", h.shape[3]),
+                ("numTotalOfRBs", h.shape[3]),
+                ("numOfUEs", h.shape[2]),
+            ):
+                if config[field] != value:
+                    raise ValueError(f"Metadado incompatível: {field}")
         if (
             h.ndim != 5
             or h.shape[0] != 1
             or h.shape[2] != self.max_number_ues
             or h.shape[3] != self.num_available_rbs[0]
         ):
-            raise ValueError(f"Dimensões de H incompatíveis no episódio {episode}: {h.shape}")
+            raise ValueError(
+                f"Dimensões de H incompatíveis no episódio {episode}: {h.shape}"
+            )
         return h
 
     def validate_sampling(self, tti_us, steps):

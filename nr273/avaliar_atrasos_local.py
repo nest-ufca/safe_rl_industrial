@@ -1,27 +1,26 @@
 """Avalia um checkpoint MARLSafe com atraso na observação inter-slice."""
 
 import argparse
-from collections import deque
 import gc
 import json
-from pathlib import Path
 import time
+from collections import deque
+from pathlib import Path
 
 import numpy as np
 import torch
-from metricas_tti import packet_metrics, aggregate_packets
+from metricas_tti import aggregate_packets, packet_metrics
 from ray.rllib.connectors.agent.obs_preproc import ObsPreprocessorConnector
 from ray.rllib.policy.policy import Policy
 from ray.rllib.utils.spaces.space_utils import unsquash_action
 
 from agents.marl_safe import MARLSafe
 from associations.industrial import IndustrialAssociation
-from channels.quadriga import QuadrigaChannels
 from channels.channel_source import prepare_config
+from channels.quadriga import QuadrigaChannels
 from mobilities.simple import SimpleMobility
 from sixg_radio_mgmt import MARLCommEnv
 from traffics.industrial import IndustrialTraffic
-
 
 ROOT = Path(__file__).resolve().parent
 SLICES = ("embb", "urllc", "mmtc")
@@ -50,7 +49,9 @@ def summarize(data, packet_bits, requirements):
     for i, name in enumerate(SLICES):
         metrics[f"{name}_mbps_por_ue"] = float(effective_slice[:, i].mean())
         metrics[f"{name}_atraso_medio_ms"] = float(latency[:, i].mean())
-        metrics[f"{name}_rbs_medio"] = float(data["rbs_per_slice"][:, i].mean())
+        metrics[f"{name}_rbs_medio"] = float(
+            data["rbs_per_slice"][:, i].mean()
+        )
         total = int(arrivals[:, i].sum())
         metrics[f"{name}_descartes_pct"] = (
             100 * float(drops[:, i].sum()) / total if total else None
@@ -58,7 +59,10 @@ def summarize(data, packet_bits, requirements):
 
     # O gerador original verifica a taxa calculada a partir dos RBs.
     # Hélio usa a taxa que saiu do buffer para verificar o mesmo limiar.
-    for label, throughput in (("sbrt", capacity_slice), ("efetiva", effective_slice)):
+    for label, throughput in (
+        ("sbrt", capacity_slice),
+        ("efetiva", effective_slice),
+    ):
         violations = []
         for i, name in enumerate(SLICES):
             req = requirements[name]
@@ -68,7 +72,9 @@ def summarize(data, packet_bits, requirements):
             if name != "mmtc":
                 below = throughput[:, i] < req["ue_throughput"]
                 checks.append(below)
-                metrics[f"{name}_viol_vazao_{label}_pct"] = 100 * float(below.mean())
+                metrics[f"{name}_viol_vazao_{label}_pct"] = 100 * float(
+                    below.mean()
+                )
             metrics[f"{name}_viol_{label}_pct"] = 100 * float(np.mean(checks))
             violations.extend(checks)
         metrics[f"global_viol_{label}_pct"] = 100 * float(np.mean(violations))
@@ -130,10 +136,15 @@ def evaluate(
     if steps is None:
         steps = comm.max_number_steps
     if not delay < steps <= comm.max_number_steps:
-        raise ValueError("O número de passos deve superar o atraso e caber no episódio.")
+        raise ValueError(
+            "O número de passos deve superar o atraso e caber no episódio."
+        )
 
     start = time.perf_counter()
-    print(f"{delay} TTI | sim_{episode + 1} | iniciando {steps} passos", flush=True)
+    print(
+        f"{delay} TTI | sim_{episode + 1} | iniciando {steps} passos",
+        flush=True,
+    )
     obs, _ = env.reset(seed=seed, options={"initial_episode": episode})
     history = deque(maxlen=delay + 1)
     inter_observed, inter_received, source_steps = [], [], []
@@ -148,20 +159,29 @@ def evaluate(
         actions = {}
         for name, current in obs.items():
             inter = name == INTER_AGENT
-            policy = policies["inter_slice_sched" if inter else "intra_slice_sched"]
+            policy = policies[
+                "inter_slice_sched" if inter else "intra_slice_sched"
+            ]
             decision, _, _ = policy.compute_single_action(
                 received if inter else current,
                 explore=False,
             )
-            actions[name] = unsquash_action(decision, policy.action_space_struct)
-        intra_actions.append([int(actions[f"player_{i}"]) for i in range(1, 4)])
+            actions[name] = unsquash_action(
+                decision, policy.action_space_struct
+            )
+        intra_actions.append(
+            [int(actions[f"player_{i}"]) for i in range(1, 4)]
+        )
         if rotate_rr:
             rr_starts.append(agent.rr_cursor.copy())
         obs, _, done, _, _ = env.step(actions)
         if done["__all__"] != (step + 1 == comm.max_number_steps):
             raise RuntimeError("Término inesperado do episódio.")
         if (step + 1) % 250 == 0:
-            print(f"{delay} TTI | sim_{episode + 1} | {step + 1}/{steps}", flush=True)
+            print(
+                f"{delay} TTI | sim_{episode + 1} | {step + 1}/{steps}",
+                flush=True,
+            )
 
     raw = comm.metrics_hist.metrics_hist
     data = {
@@ -188,7 +208,9 @@ def evaluate(
     data["rbs_per_slice"] = np.stack(
         [
             assoc @ sched.sum(axis=(0, 2))
-            for assoc, sched in zip(data["slice_ue_assoc"], raw["sched_decision"])
+            for assoc, sched in zip(
+                data["slice_ue_assoc"], raw["sched_decision"]
+            )
         ]
     )
     data["rbs_per_ue"] = np.stack(
@@ -201,32 +223,64 @@ def evaluate(
     data["inter_observed"] = np.stack(inter_observed)
     data["inter_received"] = np.stack(inter_received)
     data["inter_source_step"] = np.asarray(source_steps)
-    if not np.array_equal(data["inter_source_step"], np.maximum(0, np.arange(steps) - delay)):
-        raise RuntimeError("A idade da observação diverge do atraso solicitado.")
     if not np.array_equal(
-        data["inter_received"], data["inter_observed"][data["inter_source_step"]]
+        data["inter_source_step"], np.maximum(0, np.arange(steps) - delay)
     ):
-        raise RuntimeError("A observação usada diverge da registrada no TTI de origem.")
+        raise RuntimeError(
+            "A idade da observação diverge do atraso solicitado."
+        )
+    if not np.array_equal(
+        data["inter_received"],
+        data["inter_observed"][data["inter_source_step"]],
+    ):
+        raise RuntimeError(
+            "A observação usada diverge da registrada no TTI de origem."
+        )
 
     data.update(comm.export_history())
     metrics = summarize(data, comm.pkt_sizes, comm.slices.requirements)
     np.savez_compressed(output / f"sim_{episode + 1}.npz", **data)
     elapsed = time.perf_counter() - start
-    print(f"{delay} TTI | sim_{episode + 1} | concluído em {elapsed:.1f}s", flush=True)
+    print(
+        f"{delay} TTI | sim_{episode + 1} | concluído em {elapsed:.1f}s",
+        flush=True,
+    )
     env.close()
-    return dict(channel=episode + 1, seed=seed, steps=steps, seconds=elapsed, metrics=metrics)
+    return dict(
+        channel=episode + 1,
+        seed=seed,
+        steps=steps,
+        seconds=elapsed,
+        metrics=metrics,
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--config", default="industrial", help="Nome do YAML em env_config, sem .yml. Ex.: industrial_sionna")
-    parser.add_argument("--channels", type=Path, help="Pasta opcional de arquivos .mat ou cache.")
     parser.add_argument(
-        "--sim", type=int, nargs="+", required=True, help="Números em sim_N.mat"
+        "--config",
+        default="industrial",
+        help="Nome do YAML em env_config, sem .yml. Ex.: industrial_sionna",
     )
-    parser.add_argument("--seed", type=int, default=15, help="Semente do primeiro canal")
-    parser.add_argument("--delay", type=int, choices=(0, 1, 5, 10), required=True)
+    parser.add_argument(
+        "--channels",
+        type=Path,
+        help="Pasta opcional de arquivos .mat ou cache.",
+    )
+    parser.add_argument(
+        "--sim",
+        type=int,
+        nargs="+",
+        required=True,
+        help="Números em sim_N.mat",
+    )
+    parser.add_argument(
+        "--seed", type=int, default=15, help="Semente do primeiro canal"
+    )
+    parser.add_argument(
+        "--delay", type=int, choices=(0, 1, 5, 10), required=True
+    )
     parser.add_argument(
         "--rr-mode",
         choices=("fixed", "rotating"),
@@ -240,7 +294,9 @@ def main():
     torch.set_num_interop_threads(1)
     if len(args.sim) != len(set(args.sim)) or min(args.sim) < 1:
         parser.error("--sim deve listar canais positivos distintos.")
-    config_path, channel_dir = prepare_config(ROOT, args.config, args.channels, args.sim)
+    config_path, channel_dir = prepare_config(
+        ROOT, args.config, args.channels, args.sim
+    )
     output = args.output / f"delay_{args.delay}"
     output.mkdir(parents=True, exist_ok=False)
     (output / "industrial.yml").write_bytes(config_path.read_bytes())
@@ -249,9 +305,16 @@ def main():
     for policy in policies.values():
         preprocessors = policy.agent_connectors[ObsPreprocessorConnector]
         if any(not pp.is_identity() for pp in preprocessors):
-            raise ValueError("O avaliador requer pré-processamento de observação identidade.")
-        if not policy.config["normalize_actions"] or policy.get_initial_state():
-            raise ValueError("O avaliador requer políticas sem estado e ações normalizadas.")
+            raise ValueError(
+                "O avaliador requer pré-processamento de observação identidade."
+            )
+        if (
+            not policy.config["normalize_actions"]
+            or policy.get_initial_state()
+        ):
+            raise ValueError(
+                "O avaliador requer políticas sem estado e ações normalizadas."
+            )
 
     episodes = []
     for i, channel in enumerate(args.sim):
@@ -271,7 +334,13 @@ def main():
     aggregate = {
         key: (
             float(np.mean(valid))
-            if (valid := [e["metrics"][key] for e in episodes if e["metrics"][key] is not None])
+            if (
+                valid := [
+                    e["metrics"][key]
+                    for e in episodes
+                    if e["metrics"][key] is not None
+                ]
+            )
             else None
         )
         for key in episodes[0]["metrics"]
@@ -287,7 +356,9 @@ def main():
         "episodes": episodes,
         "aggregate": aggregate,
     }
-    (output / "resumo.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    (output / "resumo.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

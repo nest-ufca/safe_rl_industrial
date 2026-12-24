@@ -1,11 +1,10 @@
 """Teste de integração sem tráfego ou treino. Cada arquivo é temporário."""
 import argparse
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 import torch
-
 from gerar import Request, generate
 
 
@@ -15,9 +14,13 @@ def main():
     p.add_argument(
         "--projeto", type=Path, default=Path(__file__).resolve().parent.parent
     )
-    p.add_argument("--posicoes", type=Path, help="Diretório com sim_1.mat do hall_2.")
     p.add_argument(
-        "--completo", action="store_true", help="Verificar 1.000 TTIs em cada perfil."
+        "--posicoes", type=Path, help="Diretório com sim_1.mat do hall_2."
+    )
+    p.add_argument(
+        "--completo",
+        action="store_true",
+        help="Verificar 1.000 TTIs em cada perfil.",
     )
     args = p.parse_args()
     py = args.python_marl.resolve(strict=True)

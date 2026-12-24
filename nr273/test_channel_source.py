@@ -1,15 +1,15 @@
 """Verifica o contrato YAML, os ambientes separados e o uso do canal no MARLSafe."""
 import json
 import os
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 import numpy as np
 import yaml
 
-from channels.channel_source import ChannelSource, prepare_config, _worker
+from channels.channel_source import ChannelSource, _worker, prepare_config
 from channels.radio import Link
 
 ROOT = Path(__file__).resolve().parent
@@ -34,12 +34,19 @@ class TestSources(unittest.TestCase):
             with self.subTest(cfg=cfg), self.assertRaises(ValueError):
                 ChannelSource.parse(cfg, ROOT)
         cfg = dict(
-            CONFIG["channel"], model="sionna", generation_mode="online", cache=False
+            CONFIG["channel"],
+            model="sionna",
+            generation_mode="online",
+            cache=False,
         )
         src = ChannelSource.parse(cfg, ROOT)
         link = Link.from_yaml(CONFIG["basestations"], CONFIG["radio"])
         src.validate(link, 100, 250, 1000)
-        for size, tti, steps in [(99, 250, 1000), (100, 1000, 1000), (100, 250, 1001)]:
+        for size, tti, steps in [
+            (99, 250, 1000),
+            (100, 1000, 1000),
+            (100, 250, 1001),
+        ]:
             with self.assertRaises(ValueError):
                 src.validate(link, size, tti, steps)
         base = dict(CONFIG["basestations"], bandwidths=[10000000])
@@ -51,9 +58,13 @@ class TestSources(unittest.TestCase):
             root = Path(tmp)
             (root / "env_config").mkdir()
             path = root / "env_config" / "demo.yml"
-            cfg = dict(model="sionna", scenario="InF-SH", generation_mode="online")
+            cfg = dict(
+                model="sionna", scenario="InF-SH", generation_mode="online"
+            )
             path.write_text(yaml.safe_dump(dict(channel=cfg)), encoding="utf8")
-            self.assertEqual(prepare_config(root, "demo", None, [1]), (path, None))
+            self.assertEqual(
+                prepare_config(root, "demo", None, [1]), (path, None)
+            )
             with self.assertRaisesRegex(ValueError, "sem cache"):
                 prepare_config(root, "demo", root, [1])
             cfg["generation_mode"] = "offline"
@@ -61,7 +72,9 @@ class TestSources(unittest.TestCase):
             target = root / "InF-SH"
             target.mkdir()
             (target / "sim_71.mat").touch()
-            self.assertEqual(prepare_config(root, "demo", root, [71]), (path, target))
+            self.assertEqual(
+                prepare_config(root, "demo", root, [71]), (path, target)
+            )
             with self.assertRaises(FileNotFoundError):
                 prepare_config(root, "demo", target, [72])
             with self.assertRaises(ValueError):
@@ -71,9 +84,10 @@ class TestSources(unittest.TestCase):
         os.environ.get("TESTE_SIONNA") == "1", "Integração opcional em CPU"
     )
     def test_same_episode(self):
-        from agents.marl_safe import MARLSafe
         from avaliar_atrasos_local import evaluate
         from test_tti import DummyPolicy
+
+        from agents.marl_safe import MARLSafe
 
         spaces = MARLSafe.get_action_space()
         policies = {
@@ -115,7 +129,9 @@ class TestSources(unittest.TestCase):
                     rotate_rr=True,
                     config_name="demo",
                 )
-                with np.load(root / f"sim_{idx}.npz", allow_pickle=False) as obs:
+                with np.load(
+                    root / f"sim_{idx}.npz", allow_pickle=False
+                ) as obs:
                     tag = json.loads(str(obs["channel_source_json"]))
                     self.assertEqual(tag["index"], idx)
                     self.assertEqual(obs["mcs_per_ue"].shape, (12, 100))

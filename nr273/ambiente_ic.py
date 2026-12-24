@@ -16,7 +16,11 @@ class RecordedEnv(MARLCommEnv):
         if c.initial_episode_number > 0:
             i = c.episode_number
             if c.step_number == c.max_number_steps:
-                i = i + 1 if i + 1 < c.max_number_episodes else c.initial_episode_number
+                i = (
+                    i + 1
+                    if i + 1 < c.max_number_episodes
+                    else c.initial_episode_number
+                )
             if options and options.get("initial_episode", -1) != -1:
                 i = options["initial_episode"]
             seed = 20000 + i + 1

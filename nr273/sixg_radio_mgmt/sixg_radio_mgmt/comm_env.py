@@ -11,9 +11,9 @@ from .channel import Channel
 from .metrics import Metrics
 from .mobility import Mobility
 from .slices import Slices
+from .timed_ues import TimedUEs
 from .traffic import Traffic
 from .ues import UEs
-from .timed_ues import TimedUEs
 
 
 class CommunicationEnv(gym.Env):
@@ -86,8 +86,12 @@ class CommunicationEnv(gym.Env):
         config_file: str,
         agent_name: str = "agent",
         seed: int = np.random.randint(1000),
-        action_format: Optional[Callable[[Union[np.ndarray, dict]], np.ndarray]] = None,
-        obs_space_format: Optional[Callable[[dict], Union[np.ndarray, dict]]] = None,
+        action_format: Optional[
+            Callable[[Union[np.ndarray, dict]], np.ndarray]
+        ] = None,
+        obs_space_format: Optional[
+            Callable[[dict], Union[np.ndarray, dict]]
+        ] = None,
         calculate_reward: Optional[Callable[[dict], float]] = None,
         obs_space: gym.spaces.Space = gym.spaces.Space(),
         action_space: gym.spaces.Space = gym.spaces.Space(),
@@ -134,25 +138,34 @@ class CommunicationEnv(gym.Env):
         """
         self.root_path = root_path
         with open(
-            f"{self.root_path}/env_config/{config_file}.yml", encoding="utf-8-sig"
+            f"{self.root_path}/env_config/{config_file}.yml",
+            encoding="utf-8-sig",
         ) as file:
             data = yaml.safe_load(file)
 
         self.tti_us = data["simulation"].get("tti_us")
-        self.radio_config=data.get("radio")
+        self.radio_config = data.get("radio")
         self.channel_config = data.get("channel")
-        self.radio_base=data["basestations"]
+        self.radio_base = data["basestations"]
         self.ue_config = data["ues"]
-        self.max_number_basestations = data["basestations"]["max_number_basestations"]
+        self.max_number_basestations = data["basestations"][
+            "max_number_basestations"
+        ]
         self.max_number_slices = data["slices"]["max_number_slices"]
         self.max_number_ues = data["ues"]["max_number_ues"]
         self.bandwidths = np.array(data["basestations"]["bandwidths"])  # Hz
-        self.carrier_frequencies = np.array(data["basestations"]["carrier_frequencies"])  # Hz
-        self.num_available_rbs = np.array(data["basestations"]["num_available_rbs"])
+        self.carrier_frequencies = np.array(
+            data["basestations"]["carrier_frequencies"]
+        )  # Hz
+        self.num_available_rbs = np.array(
+            data["basestations"]["num_available_rbs"]
+        )
         self.init_basestation_ue_assoc = (
             np.array(data["basestations"]["basestation_ue_assoc"])
             if data["basestations"].get("basestation_ue_assoc") is not None
-            else np.ones((self.max_number_basestations, data["ues"]["max_number_ues"]))
+            else np.ones(
+                (self.max_number_basestations, data["ues"]["max_number_ues"])
+            )
         )
         self.init_basestation_slice_assoc = (
             np.array(data["basestations"]["basestation_slice_assoc"])
@@ -170,7 +183,9 @@ class CommunicationEnv(gym.Env):
             else np.ones((self.max_number_slices, self.max_number_ues))
         )
         self.slice_req = (
-            data["slices"]["slice_req"] if data["slices"].get("slice_req") is not None else {}
+            data["slices"]["slice_req"]
+            if data["slices"].get("slice_req") is not None
+            else {}
         )
         self.max_buffer_latencies = (
             np.array(data["ues"]["max_buffer_latencies"])
@@ -199,8 +214,14 @@ class CommunicationEnv(gym.Env):
             if max_episode_number is None
             else max_episode_number
         )  # Maximum number of simulated episodes
-        self.hist_root_path = str(Path(self.root_path) / data["simulation"]["hist_root_path"])
-        self.simu_name = simu_name if simu_name is not None else data["simulation"]["simu_name"]
+        self.hist_root_path = str(
+            Path(self.root_path) / data["simulation"]["hist_root_path"]
+        )
+        self.simu_name = (
+            simu_name
+            if simu_name is not None
+            else data["simulation"]["simu_name"]
+        )
         self.save_hist = save_hist
         self.mobility_size = 2  # X and Y axis
         self.debug = debug
@@ -208,13 +229,19 @@ class CommunicationEnv(gym.Env):
         self.agent_name = agent_name
 
         self.obs_space_format = (
-            obs_space_format if obs_space_format is not None else self.obs_space_format_default
+            obs_space_format
+            if obs_space_format is not None
+            else self.obs_space_format_default
         )
         self.calculate_reward = (
-            calculate_reward if calculate_reward is not None else self.calculate_reward_default
+            calculate_reward
+            if calculate_reward is not None
+            else self.calculate_reward_default
         )
         self.action_format = (
-            action_format if action_format is not None else self.action_format_default
+            action_format
+            if action_format is not None
+            else self.action_format_default
         )
         self.ChannelClass = ChannelClass
         self.TrafficClass = TrafficClass
@@ -324,7 +351,9 @@ class CommunicationEnv(gym.Env):
                     self.simu_name,
                     self.agent_name,
                     self.episode_number,
-                    extra=self.export_history() if self.tti_us is not None else None,
+                    extra=self.export_history()
+                    if self.tti_us is not None
+                    else None,
                 )
         else:
             # Update associations
@@ -375,9 +404,13 @@ class CommunicationEnv(gym.Env):
         """
         if seed is None and self.seed is not None:
             seed = self.seed
-            self.seed = None  # we only set the seed at the beginning of the episode
+            self.seed = (
+                None  # we only set the seed at the beginning of the episode
+            )
         elif seed is not None:
-            self.seed = None  # in case the seed is set, we forget the environment seed
+            self.seed = (
+                None  # in case the seed is set, we forget the environment seed
+            )
 
         if options is None:
             options = {"initial_episode": -1}
@@ -397,7 +430,9 @@ class CommunicationEnv(gym.Env):
                 if options["initial_episode"] == -1
                 else options["initial_episode"]
             )
-        elif self.step_number == 0 and self.episode_number <= (self.max_number_episodes - 1):
+        elif self.step_number == 0 and self.episode_number <= (
+            self.max_number_episodes - 1
+        ):
             pass  # Calling many resets without stepping in the env does not change the episode value
         elif self.episode_number < (self.max_number_episodes - 1):
             self.episode_number += 1
@@ -410,7 +445,9 @@ class CommunicationEnv(gym.Env):
         self.step_number = 0
 
         self.create_scenario()
-        initial_positions = self.mobility.step(self.step_number, self.episode_number)
+        initial_positions = self.mobility.step(
+            self.step_number, self.episode_number
+        )
         obs = {
             "mobility": initial_positions,
             "spectral_efficiencies": self.channel.step(
@@ -445,7 +482,9 @@ class CommunicationEnv(gym.Env):
 
         if self.tti_us is not None:
             if hasattr(self.channel, "validate_sampling"):
-                self.channel.validate_sampling(self.tti_us, self.max_number_steps)
+                self.channel.validate_sampling(
+                    self.tti_us, self.max_number_steps
+                )
             obs.update(
                 buffer_bits=np.zeros(self.max_number_ues),
                 served_bits=np.zeros(self.max_number_ues),
@@ -455,21 +494,33 @@ class CommunicationEnv(gym.Env):
 
     def set_agent_functions(
         self,
-        obs_space_format: Optional[Callable[[dict], Union[np.ndarray, dict]]] = None,
-        action_format: Optional[Callable[[Union[np.ndarray, dict]], np.ndarray]] = None,
-        calculate_reward: Optional[Callable[[dict], Union[float, dict]]] = None,
+        obs_space_format: Optional[
+            Callable[[dict], Union[np.ndarray, dict]]
+        ] = None,
+        action_format: Optional[
+            Callable[[Union[np.ndarray, dict]], np.ndarray]
+        ] = None,
+        calculate_reward: Optional[
+            Callable[[dict], Union[float, dict]]
+        ] = None,
         obs_space: gym.spaces.Space = gym.spaces.Space(),
         action_space: gym.spaces.Space = gym.spaces.Space(),
     ):
         self.observation_space = obs_space
         self.action_space = action_space
         self.obs_space_format = (
-            obs_space_format if obs_space_format is not None else self.obs_space_format
+            obs_space_format
+            if obs_space_format is not None
+            else self.obs_space_format
         )
         self.calculate_reward = (
-            calculate_reward if calculate_reward is not None else self.calculate_reward
+            calculate_reward
+            if calculate_reward is not None
+            else self.calculate_reward
         )
-        self.action_format = action_format if action_format is not None else self.action_format
+        self.action_format = (
+            action_format if action_format is not None else self.action_format
+        )
 
     @staticmethod
     def calculate_reward_default(obs_space: dict) -> Union[float, dict]:
@@ -539,7 +590,9 @@ class CommunicationEnv(gym.Env):
             in the buffer)
         """
         # Scheduling decision check
-        assert len(sched_decision) == self.max_number_basestations and isinstance(
+        assert len(
+            sched_decision
+        ) == self.max_number_basestations and isinstance(
             sched_decision, np.ndarray
         ), "Sched decision shape does not match the number of basestations or is not of type list"
         for i, basestation_sched in enumerate(sched_decision):
@@ -572,11 +625,16 @@ class CommunicationEnv(gym.Env):
         ), "Traffics values are not numpy arrays or have wrong shape."
 
     def export_history(self):
-        extra=self.ues.export()
-        if hasattr(self.channel,"radio_export"):
+        extra = self.ues.export()
+        if hasattr(self.channel, "radio_export"):
             extra.update(self.channel.radio_export())
-        extra["channel_class"]=type(self.channel).__name__
-        extra["targets_mbps"]=np.array([self.slice_req[name]["ue_throughput"] for name in ("embb","urllc","mmtc")])
+        extra["channel_class"] = type(self.channel).__name__
+        extra["targets_mbps"] = np.array(
+            [
+                self.slice_req[name]["ue_throughput"]
+                for name in ("embb", "urllc", "mmtc")
+            ]
+        )
         return extra
 
     def create_scenario(self) -> None:
@@ -585,7 +643,10 @@ class CommunicationEnv(gym.Env):
         """
         if self.tti_us is not None:
             self.ues = TimedUEs(
-                self.max_number_ues, self.tti_us, self.ue_config, self.slice_req
+                self.max_number_ues,
+                self.tti_us,
+                self.ue_config,
+                self.slice_req,
             )
             self.max_buffer_latencies = self.ues.max_buffer_latencies
             self.max_buffer_pkts = self.ues.max_buffer_pkts
@@ -648,8 +709,10 @@ class CommunicationEnv(gym.Env):
             root_path=self.root_path,
             scenario_name=self.simu_name,
         )
-        if self.radio_config is not None and hasattr(self.channel,"configure_radio"):
-            self.channel.configure_radio(self.radio_base,self.radio_config)
+        if self.radio_config is not None and hasattr(
+            self.channel, "configure_radio"
+        ):
+            self.channel.configure_radio(self.radio_base, self.radio_config)
         if hasattr(self.channel, "configure_source"):
             self.channel.configure_source(
                 self.channel_config, self.tti_us, self.max_number_steps

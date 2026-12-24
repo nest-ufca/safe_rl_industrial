@@ -70,7 +70,9 @@ class Metrics:
         for metric in hist.keys():
             self.metrics_hist.setdefault(metric, []).append(hist[metric])
 
-    def save(self, simu_name: str, agent_name: str, episode_number: int, extra=None) -> None:
+    def save(
+        self, simu_name: str, agent_name: str, episode_number: int, extra=None
+    ) -> None:
         """Save collected metric values to an external file
 
         Parameters
@@ -94,11 +96,15 @@ class Metrics:
             pass
 
         np.savez_compressed(
-            path + "ep_" + str(episode_number), **self.metrics_hist, **(extra or {})
+            path + "ep_" + str(episode_number),
+            **self.metrics_hist,
+            **(extra or {}),
         )
 
     @staticmethod
-    def read(root_path: str, simu_name: str, agent_name: str, episode_number: int) -> Dict:
+    def read(
+        root_path: str, simu_name: str, agent_name: str, episode_number: int
+    ) -> Dict:
         """Read external file containing metric results to a dict.
 
         Parameters
@@ -118,7 +124,11 @@ class Metrics:
             simulation and episode number
         """
         path = os.path.join(
-            root_path, "hist", simu_name, agent_name, f"ep_{episode_number}.npz"
+            root_path,
+            "hist",
+            simu_name,
+            agent_name,
+            f"ep_{episode_number}.npz",
         )
         with np.load(path, allow_pickle=True) as data:
             return {k: data[k] for k in data.files}
@@ -168,7 +178,12 @@ def main():
     ]
     # traffics
     for metric in metrics:
-        labels = np.array(["ue {}".format(i) for i in np.arange(1, data[metric].shape[1] + 1)])
+        labels = np.array(
+            [
+                "ue {}".format(i)
+                for i in np.arange(1, data[metric].shape[1] + 1)
+            ]
+        )
         Plots.plot(
             "Step n",
             np.arange(data[metric].shape[0]),

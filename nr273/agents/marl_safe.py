@@ -40,7 +40,9 @@ class MARLSafe(Agent):
         )
 
         # Variables for round-robin scheduling
-        self.rr_cursor = np.zeros(max_number_slices, dtype=int) if rotate_rr else None
+        self.rr_cursor = (
+            np.zeros(max_number_slices, dtype=int) if rotate_rr else None
+        )
         self.current_ues = np.array([])
         self.rbs_per_ue = np.zeros((self.max_number_slices, max_number_ues))
         self.allocation_rbs = []
@@ -59,7 +61,9 @@ class MARLSafe(Agent):
     def load(self, filename: str, env: MARLCustomEnv) -> None:
         self.agent = SAC.load(filename, env=env)
 
-    def obs_space_format(self, obs_space: dict, normalization: bool = True) -> dict:
+    def obs_space_format(
+        self, obs_space: dict, normalization: bool = True
+    ) -> dict:
         assert isinstance(
             self.env, (MARLCustomEnv, MARLCommEnv)
         ), "The environment must be an instance of the CommunicationEnv class"
@@ -76,9 +80,13 @@ class MARLSafe(Agent):
             counts = assigned.sum(axis=1)
             np.divide(
                 np.einsum("ij,ij->i", assigned, values),
-                counts, out=self.last_measured_se, where=counts > 0,
+                counts,
+                out=self.last_measured_se,
+                where=counts > 0,
             )
-            obs_space = dict(obs_space, last_measured_se=self.last_measured_se.copy())
+            obs_space = dict(
+                obs_space, last_measured_se=self.last_measured_se.copy()
+            )
         self.last_unformatted_obs.appendleft(obs_space)
         formatted_obs_space = {
             "player_0": np.array([]),
@@ -117,15 +125,21 @@ class MARLSafe(Agent):
         )
         requirements = np.array(
             [
-                self.env.comm_env.slice_req["embb"]["ue_throughput"] / max_throughput,
+                self.env.comm_env.slice_req["embb"]["ue_throughput"]
+                / max_throughput,
                 self.env.comm_env.slice_req["embb"]["latency"] / max_latency,
-                self.env.comm_env.slice_req["embb"]["number_ues"] / max_number_ues,
-                self.env.comm_env.slice_req["urllc"]["ue_throughput"] / max_throughput,
+                self.env.comm_env.slice_req["embb"]["number_ues"]
+                / max_number_ues,
+                self.env.comm_env.slice_req["urllc"]["ue_throughput"]
+                / max_throughput,
                 self.env.comm_env.slice_req["urllc"]["latency"] / max_latency,
-                self.env.comm_env.slice_req["urllc"]["number_ues"] / max_number_ues,
-                self.env.comm_env.slice_req["mmtc"]["ue_throughput"] / max_throughput,
+                self.env.comm_env.slice_req["urllc"]["number_ues"]
+                / max_number_ues,
+                self.env.comm_env.slice_req["mmtc"]["ue_throughput"]
+                / max_throughput,
                 self.env.comm_env.slice_req["mmtc"]["latency"] / max_latency,
-                self.env.comm_env.slice_req["mmtc"]["number_ues"] / max_number_ues,
+                self.env.comm_env.slice_req["mmtc"]["number_ues"]
+                / max_number_ues,
             ]
         )
         formatted_obs_space["player_0"] = np.append(
@@ -149,25 +163,36 @@ class MARLSafe(Agent):
         for hist_label in hist_labels:
             formatted_obs_space["player_0"] = np.append(
                 formatted_obs_space["player_0"],
-                self.slice_average(obs_space, hist_label) / normalization_factors[hist_label],
+                self.slice_average(obs_space, hist_label)
+                / normalization_factors[hist_label],
                 axis=0,
             )
 
         for intra_idx in np.arange(1, 4):
             slice_rbs_allocated = (
                 np.sum(
-                    np.sum(self.last_unformatted_obs[0]["sched_decision"], axis=2).squeeze()
-                    * self.last_unformatted_obs[0]["slice_ue_assoc"][intra_idx - 1]
+                    np.sum(
+                        self.last_unformatted_obs[0]["sched_decision"], axis=2
+                    ).squeeze()
+                    * self.last_unformatted_obs[0]["slice_ue_assoc"][
+                        intra_idx - 1
+                    ]
                 )
                 / self.num_available_rbs[0]
             )
             requirements_intra = np.array(
                 [
-                    self.env.comm_env.slice_req[slice_types_idx[intra_idx - 1]]["ue_throughput"]
+                    self.env.comm_env.slice_req[
+                        slice_types_idx[intra_idx - 1]
+                    ]["ue_throughput"]
                     / max_throughput,
-                    self.env.comm_env.slice_req[slice_types_idx[intra_idx - 1]]["latency"]
+                    self.env.comm_env.slice_req[
+                        slice_types_idx[intra_idx - 1]
+                    ]["latency"]
                     / max_latency,
-                    self.env.comm_env.slice_req[slice_types_idx[intra_idx - 1]]["number_ues"]
+                    self.env.comm_env.slice_req[
+                        slice_types_idx[intra_idx - 1]
+                    ]["number_ues"]
                     / max_number_ues,
                     slice_rbs_allocated,
                 ]
@@ -178,16 +203,23 @@ class MARLSafe(Agent):
             for hist_label in hist_labels:
                 formatted_obs_space[f"player_{intra_idx}"] = np.append(
                     formatted_obs_space[f"player_{intra_idx}"],
-                    self.get_slice_metrics(obs_space, hist_label, intra_idx - 1)
+                    self.get_slice_metrics(
+                        obs_space, hist_label, intra_idx - 1
+                    )
                     / normalization_factors[hist_label],
                     axis=0,
                 )
 
-        return {key: value.astype(np.float32) for key, value in formatted_obs_space.items()}
+        return {
+            key: value.astype(np.float32)
+            for key, value in formatted_obs_space.items()
+        }
 
     @property
     def max_age_ms(self):
-        return getattr(self.env.comm_env, "ue_config", {}).get("max_age_ms", 100)
+        return getattr(self.env.comm_env, "ue_config", {}).get(
+            "max_age_ms", 100
+        )
 
     def per_ue(self, obs: dict, metric: str) -> np.ndarray:
         if metric == "spectral_efficiencies":
@@ -203,7 +235,9 @@ class MARLSafe(Agent):
         members = obs_space["slice_ue_assoc"]
         return (members @ self.per_ue(obs_space, metric)) / members.sum(axis=1)
 
-    def get_slice_metrics(self, obs_space: dict, metric: str, slice_idx: int) -> np.ndarray:
+    def get_slice_metrics(
+        self, obs_space: dict, metric: str, slice_idx: int
+    ) -> np.ndarray:
         mask = obs_space["slice_ue_assoc"][slice_idx].astype(bool)
         values = self.per_ue(obs_space, metric)[mask]
         return np.array([np.mean(values), np.max(values), np.min(values)])
@@ -246,11 +280,16 @@ class MARLSafe(Agent):
         }
 
         # URLLC
-        urllc_req_throughput = self.env.comm_env.slice_req["urllc"]["ue_throughput"]
+        urllc_req_throughput = self.env.comm_env.slice_req["urllc"][
+            "ue_throughput"
+        ]
         urllc_req_latency = self.env.comm_env.slice_req["urllc"]["latency"]
         reward["urllc"]["throughput"]["value"] -= (
-            1 - slice_throughputs[slice_types_idx["urllc"]] / urllc_req_throughput
-            if slice_throughputs[slice_types_idx["urllc"]] < urllc_req_throughput
+            1
+            - slice_throughputs[slice_types_idx["urllc"]]
+            / urllc_req_throughput
+            if slice_throughputs[slice_types_idx["urllc"]]
+            < urllc_req_throughput
             else 0
         )
         reward["urllc"]["latency"]["value"] -= (
@@ -261,10 +300,13 @@ class MARLSafe(Agent):
         )
 
         # eMBB
-        embb_req_throughput = self.env.comm_env.slice_req["embb"]["ue_throughput"]
+        embb_req_throughput = self.env.comm_env.slice_req["embb"][
+            "ue_throughput"
+        ]
         embb_req_latency = self.env.comm_env.slice_req["embb"]["latency"]
         reward["embb"]["throughput"]["value"] -= (
-            1 - slice_throughputs[slice_types_idx["embb"]] / embb_req_throughput
+            1
+            - slice_throughputs[slice_types_idx["embb"]] / embb_req_throughput
             if slice_throughputs[slice_types_idx["embb"]] < embb_req_throughput
             else 0
         )
@@ -285,18 +327,24 @@ class MARLSafe(Agent):
         )
 
         if np.isclose(
-            reward["urllc"]["throughput"]["value"] + reward["urllc"]["latency"]["value"],
+            reward["urllc"]["throughput"]["value"]
+            + reward["urllc"]["latency"]["value"],
             0,
         ):
             total_reward = (
-                reward["embb"]["throughput"]["weight"] * reward["embb"]["throughput"]["value"]
-                + reward["embb"]["latency"]["weight"] * reward["embb"]["latency"]["value"]
-                + reward["mmtc"]["latency"]["value"] * reward["mmtc"]["latency"]["weight"]
+                reward["embb"]["throughput"]["weight"]
+                * reward["embb"]["throughput"]["value"]
+                + reward["embb"]["latency"]["weight"]
+                * reward["embb"]["latency"]["value"]
+                + reward["mmtc"]["latency"]["value"]
+                * reward["mmtc"]["latency"]["weight"]
             )
         else:
             total_reward = (
-                reward["urllc"]["throughput"]["value"] * reward["urllc"]["throughput"]["weight"]
-                + reward["urllc"]["latency"]["value"] * reward["urllc"]["latency"]["weight"]
+                reward["urllc"]["throughput"]["value"]
+                * reward["urllc"]["throughput"]["weight"]
+                + reward["urllc"]["latency"]["value"]
+                * reward["urllc"]["latency"]["weight"]
             ) - 1
         reward_dict = {
             "player_0": total_reward,
@@ -363,7 +411,9 @@ class MARLSafe(Agent):
         ), "The environment must be an instance of the MARLCustomEnv"
         sched_decision = np.array(
             [
-                np.zeros((self.max_number_ues, self.num_available_rbs[basestation]))
+                np.zeros(
+                    (self.max_number_ues, self.num_available_rbs[basestation])
+                )
                 for basestation in np.arange(self.max_number_basestations)
             ]
         )

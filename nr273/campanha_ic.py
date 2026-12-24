@@ -1,7 +1,13 @@
 """Treino novo, validação e teste pareado. Acompanhamento sob demanda com --status."""
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import zipfile
 from datetime import datetime
 from pathlib import Path
-import argparse, csv, json, os, subprocess, sys, zipfile
 
 ROOT = Path(__file__).resolve().parent
 
@@ -43,7 +49,8 @@ def state(out, phase, **kw):
     path = out / "estado.json"
     tmp = out / "estado.tmp"
     tmp.write_text(
-        json.dumps(dict(etapa=phase, atualizado=now(), **kw), indent=2), encoding="utf8"
+        json.dumps(dict(etapa=phase, atualizado=now(), **kw), indent=2),
+        encoding="utf8",
     )
     tmp.replace(path)
     print(now(), phase, flush=True)
@@ -74,7 +81,9 @@ def run_child(out, script, args, log):
 
 def export(out, ck, choice):
     folder = out / "referencias"
-    rows = list(csv.DictReader((folder / "por_canal.csv").open(encoding="utf8")))
+    rows = list(
+        csv.DictReader((folder / "por_canal.csv").open(encoding="utf8"))
+    )
     expected = {
         (m, c, g)
         for m in ("MARLSafe", "Oracle-RR")
@@ -117,17 +126,24 @@ def run(out, channels, wait_pid=None, config_name="industrial_ic"):
     phase = "preparando canais"
     try:
         state(out, phase)
-        if wait_pid and not (channels/"sim_100.mat").is_file():
+        if wait_pid and not (channels / "sim_100.mat").is_file():
             # Aguarda a saída do gerador local uma vez, sem laço de consulta.
             subprocess.run(
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                 f"Get-Process -Id {int(wait_pid)} -ErrorAction SilentlyContinue | Wait-Process -ErrorAction SilentlyContinue"],
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    f"Get-Process -Id {int(wait_pid)} -ErrorAction SilentlyContinue | Wait-Process -ErrorAction SilentlyContinue",
+                ],
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        for i in range(1,101):
-            (channels/f"sim_{i}.mat").resolve(strict=True)
+        for i in range(1, 101):
+            (channels / f"sim_{i}.mat").resolve(strict=True)
         phase = "treino"
-        state(out, phase, episodios=210, validacoes=3, teste="sim_81 a sim_100")
+        state(
+            out, phase, episodios=210, validacoes=3, teste="sim_81 a sim_100"
+        )
         run_child(
             out,
             "simu_marl_industrial.py",
@@ -154,7 +170,9 @@ def run(out, channels, wait_pid=None, config_name="industrial_ic"):
         assert all(x["passos"] == 1000 for x in train + val)
         assert all(x["semente"] == 20000 + x["canal"] for x in val)
         choice = read(out / "treino" / "checkpoint_escolhido.json")
-        assert sorted(x["training_episodes"] for x in choice["validations"]) == [
+        assert sorted(
+            x["training_episodes"] for x in choice["validations"]
+        ) == [
             70,
             140,
             210,
@@ -168,7 +186,15 @@ def run(out, channels, wait_pid=None, config_name="industrial_ic"):
         run_child(
             out,
             "referencias_ic.py",
-            [out / "referencias", "--checkpoint", ck, "--canais", channels, "--config", config_name],
+            [
+                out / "referencias",
+                "--checkpoint",
+                ck,
+                "--canais",
+                channels,
+                "--config",
+                config_name,
+            ],
             "referencias.log",
         )
         phase = "pacote"
@@ -189,19 +215,34 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("saida", type=Path)
     p.add_argument(
-        "--canais", type=Path, help="Pasta InF-DH contendo os 100 arquivos .mat."
+        "--canais",
+        type=Path,
+        help="Pasta InF-DH contendo os 100 arquivos .mat.",
     )
     p.add_argument(
         "--status",
         action="store_true",
         help="Consulta única, sem repetir nem executar o treino.",
     )
-    p.add_argument("--aguardar-gerador", type=int, help="PID do gerador já iniciado no Windows")
-    p.add_argument("--config", choices=["industrial_ic", "industrial_nr273"], default="industrial_ic")
+    p.add_argument(
+        "--aguardar-gerador",
+        type=int,
+        help="PID do gerador já iniciado no Windows",
+    )
+    p.add_argument(
+        "--config",
+        choices=["industrial_ic", "industrial_nr273"],
+        default="industrial_ic",
+    )
     a = p.parse_args()
     if a.status:
         progress(a.saida.resolve(strict=True))
     elif not a.canais:
         p.error("Informe --canais para iniciar.")
     else:
-        run(a.saida.resolve(), a.canais.resolve(strict=True), a.aguardar_gerador, a.config)
+        run(
+            a.saida.resolve(),
+            a.canais.resolve(strict=True),
+            a.aguardar_gerador,
+            a.config,
+        )

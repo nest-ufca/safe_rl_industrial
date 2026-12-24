@@ -7,7 +7,9 @@ from marl_custom_env import MARLCustomEnv
 from sixg_radio_mgmt import MARLCommEnv
 
 
-def scores_to_rbs(action: np.ndarray, total_rbs: int, association: np.ndarray) -> np.ndarray:
+def scores_to_rbs(
+    action: np.ndarray, total_rbs: int, association: np.ndarray
+) -> np.ndarray:
     rbs_per_unit = (
         round_int_equal_sum(
             total_rbs * (action + 1) / np.sum(action + 1),
@@ -36,13 +38,17 @@ def distribute_rbs_ues(
 ) -> np.ndarray:
     rb_idx = np.sum(rbs_per_slice[:slice_idx], dtype=int)
     for idx, ue_idx in enumerate(slice_ues):
-        allocation_rbs[0, ue_idx, rb_idx : rb_idx + rbs_per_ue[idx].astype(int)] = 1
+        allocation_rbs[
+            0, ue_idx, rb_idx : rb_idx + rbs_per_ue[idx].astype(int)
+        ] = 1
         rb_idx += rbs_per_ue[idx].astype(int)
 
     return allocation_rbs
 
 
-def round_int_equal_sum(float_array: np.ndarray, target_sum: int) -> np.ndarray:
+def round_int_equal_sum(
+    float_array: np.ndarray, target_sum: int
+) -> np.ndarray:
     non_zero_indices = np.where(float_array != 0)[0]
     non_zero_values = float_array[non_zero_indices]
 
@@ -101,7 +107,9 @@ def round_robin(
     assert (
         np.sum(rbs_per_ue) == rbs_per_slice[slice_idx]
     ), "RR: Number of allocated RBs is different than available RBs"
-    assert np.sum(rbs_per_ue < 0) == 0, "Negative RBs on rbs_per_ue are not allowed"
+    assert (
+        np.sum(rbs_per_ue < 0) == 0
+    ), "Negative RBs on rbs_per_ue are not allowed"
 
     if distribute_rbs:
         allocation_rbs = distribute_rbs_ues(
@@ -112,7 +120,8 @@ def round_robin(
             slice_idx,
         )
         assert (
-            np.sum(allocation_rbs[0, slice_ues_buffer, :]) == rbs_per_slice[slice_idx]
+            np.sum(allocation_rbs[0, slice_ues_buffer, :])
+            == rbs_per_slice[slice_idx]
         ), "Distribute RBs is different from RR distribution"
         assert np.sum(allocation_rbs) == np.sum(
             rbs_per_slice[0 : slice_idx + 1]
@@ -134,13 +143,18 @@ def _available_bits(comm, obs, ues, quota, nrb):
     if getattr(link, "nr273", False):
         # Estimativa contínua antes de conhecer PRBs e MCS da alocação definitiva.
         from gerador_sionna.grade import DATA_RE
+
         estimate = se * DATA_RE * float(quota) / len(ues)
         return np.minimum(estimate, obs["buffer_bits"][ues])
-    rate = se * (float(quota) * float(comm.bandwidths[0]) / float(nrb)) / len(ues)
+    rate = (
+        se * (float(quota) * float(comm.bandwidths[0]) / float(nrb)) / len(ues)
+    )
     if getattr(comm, "tti_us", None) is not None:
         return np.minimum(rate * comm.tti_us / 1e6, obs["buffer_bits"][ues])
     backlog = (
-        obs["buffer_occupancies"][ues] * comm.ues.max_buffer_pkts[ues] * comm.ues.pkt_sizes[ues]
+        obs["buffer_occupancies"][ues]
+        * comm.ues.max_buffer_pkts[ues]
+        * comm.ues.pkt_sizes[ues]
     )
     return np.minimum(rate, backlog)
 
@@ -166,7 +180,8 @@ def proportional_fairness(
         [
             obs["served_bits"][slice_ues]
             if "served_bits" in obs
-            else obs["pkt_effective_thr"][slice_ues] * env.comm_env.ues.pkt_sizes[slice_ues]
+            else obs["pkt_effective_thr"][slice_ues]
+            * env.comm_env.ues.pkt_sizes[slice_ues]
             for obs in last_unformatted_obs
         ],
         axis=0,
@@ -175,10 +190,14 @@ def proportional_fairness(
     # without a weight that depends on whether service is in bits or packets.
     known = snt_throughput > 0
     weights = np.divide(
-        throughput_available, snt_throughput, where=known,
+        throughput_available,
+        snt_throughput,
+        where=known,
         out=np.zeros_like(throughput_available, dtype=float),
     )
-    weights[(~known) & (throughput_available > 0)] = 2 * max(1.0, float(weights.max()))
+    weights[(~known) & (throughput_available > 0)] = 2 * max(
+        1.0, float(weights.max())
+    )
     rbs_per_ue = (
         round_int_equal_sum(
             rbs_per_slice[slice_idx] * weights / np.sum(weights),
@@ -200,7 +219,9 @@ def proportional_fairness(
         rbs_per_ue, allocation_rbs, slice_ues, rbs_per_slice, slice_idx
     )
 
-    assert np.sum(rbs_per_ue < 0) == 0, "Negative RBs on rbs_per_ue are not allowed"
+    assert (
+        np.sum(rbs_per_ue < 0) == 0
+    ), "Negative RBs on rbs_per_ue are not allowed"
     assert (
         np.sum(rbs_per_ue) == rbs_per_slice[slice_idx]
     ), "PF: Number of allocated RBs is different than available RBs"
@@ -233,7 +254,9 @@ def max_throughput(
     )
     rbs_per_ue = (
         round_int_equal_sum(
-            rbs_per_slice[slice_idx] * throughput_available / np.sum(throughput_available),
+            rbs_per_slice[slice_idx]
+            * throughput_available
+            / np.sum(throughput_available),
             int(rbs_per_slice[slice_idx]),
         )
         if np.sum(throughput_available) != 0
@@ -252,7 +275,9 @@ def max_throughput(
         rbs_per_ue, allocation_rbs, slice_ues, rbs_per_slice, slice_idx
     )
 
-    assert np.sum(rbs_per_ue < 0) == 0, "Negative RBs on rbs_per_ue are not allowed"
+    assert (
+        np.sum(rbs_per_ue < 0) == 0
+    ), "Negative RBs on rbs_per_ue are not allowed"
     assert (
         np.sum(rbs_per_ue) == rbs_per_slice[slice_idx]
     ), "MT: Number of allocated RBs is different than available RBs"

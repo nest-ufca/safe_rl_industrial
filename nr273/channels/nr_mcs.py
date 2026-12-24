@@ -3,8 +3,8 @@
 A meta de BLER seleciona o MCS. Não são sorteados erros ou retransmissões.
 """
 import csv
-from functools import lru_cache
 import hashlib
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -45,8 +45,12 @@ EFFICIENCY = np.array(
 EFFICIENCY.flags.writeable = False
 UNSCHEDULED = -2
 OUTAGE = -1
-TABLE = Path(__file__).resolve().parents[1] / "diagnostico_mcs" / "limiares.csv"
-TABLE_SHA256 = "61ba853469ce85e995dbfba15ecf8760f0e3d8982bb5c7b6e96e7b34e5077a71"
+TABLE = (
+    Path(__file__).resolve().parents[1] / "diagnostico_mcs" / "limiares.csv"
+)
+TABLE_SHA256 = (
+    "61ba853469ce85e995dbfba15ecf8760f0e3d8982bb5c7b6e96e7b34e5077a71"
+)
 
 
 @lru_cache(maxsize=6)

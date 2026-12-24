@@ -1,6 +1,12 @@
 """Métricas de mensagem na saída da fila, com censura da janela final."""
 import numpy as np
-from sixg_radio_mgmt.sixg_radio_mgmt.timed_ues import DELIVERED, EXPIRED, OVERFLOW, PENDING
+
+from sixg_radio_mgmt.sixg_radio_mgmt.timed_ues import (
+    DELIVERED,
+    EXPIRED,
+    OVERFLOW,
+    PENDING,
+)
 
 SLICES = ("embb", "urllc", "mmtc")
 
@@ -13,7 +19,11 @@ def packet_metrics(data):
     steps = int(data["elapsed_steps"])
     members = data["slice_ue_assoc"]
     arrivals = data["pkt_incoming"]
-    if steps < 1 or members.shape[0] != steps or not np.all(members == members[0]):
+    if (
+        steps < 1
+        or members.shape[0] != steps
+        or not np.all(members == members[0])
+    ):
         raise ValueError("Esperada associação industrial fixa no episódio")
     events = data["packet_events"]
     ue, start, stop, status, count = (events[k] for k in events.dtype.names)
@@ -29,9 +39,13 @@ def packet_metrics(data):
     totals = np.zeros_like(arrivals, dtype=np.int64)
     np.add.at(totals, (start, ue), count)
     if not np.array_equal(totals, arrivals):
-        raise ValueError("As mensagens registradas não coincidem com as chegadas")
+        raise ValueError(
+            "As mensagens registradas não coincidem com as chegadas"
+        )
     # Para prazo estrito, a igualdade só é proibida quando cai na fronteira.
-    windows = (data["deadline_us"] - data["strict_deadline"].astype(np.int64)) // step_us
+    windows = (
+        data["deadline_us"] - data["strict_deadline"].astype(np.int64)
+    ) // step_us
     eligible = start + windows[ue] <= steps
     delivered = status == DELIVERED
     on_time = delivered & ((stop - start) <= windows[ue])
@@ -43,7 +57,9 @@ def packet_metrics(data):
         failed = int(count[closed & ~on_time].sum())
         result[name + "_elegiveis"] = denominator
         result[name + "_falhas"] = failed
-        result[name + "_falhas_pct"] = 100 * failed / denominator if denominator else None
+        result[name + "_falhas_pct"] = (
+            100 * failed / denominator if denominator else None
+        )
         result[name + "_censuradas"] = int(count[chosen & ~eligible].sum())
         # Contabilidade de todas as mensagens (inclusive as censuradas).
         for label, mask in (
@@ -57,7 +73,9 @@ def packet_metrics(data):
         selected = chosen & delivered
         result[name + "_tempo_entrega_ms"] = (
             float(
-                np.average(stop[selected] - start[selected], weights=count[selected])
+                np.average(
+                    stop[selected] - start[selected], weights=count[selected]
+                )
                 * step_us
                 / 1000
             )
@@ -84,9 +102,14 @@ def aggregate_packets(rows):
             key = name + "_" + label
             result[key] = sum(row[key] for row in rows)
         n = result[name + "_elegiveis"]
-        result[name + "_falhas_pct"] = 100 * result[name + "_falhas"] / n if n else None
+        result[name + "_falhas_pct"] = (
+            100 * result[name + "_falhas"] / n if n else None
+        )
         key = name + "_tempo_entrega_ms"
-        counts = [r[name + "_entregues_no_prazo"] + r[name + "_entregues_tarde"] for r in rows]
+        counts = [
+            r[name + "_entregues_no_prazo"] + r[name + "_entregues_tarde"]
+            for r in rows
+        ]
         result[key] = (
             sum((r[key] or 0) * n for r, n in zip(rows, counts)) / sum(counts)
             if sum(counts)

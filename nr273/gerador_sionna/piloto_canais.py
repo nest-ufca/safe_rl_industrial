@@ -1,11 +1,11 @@
 """Piloto de canais Sionna. Gera um único lote e reproduz alocações já salvas."""
 import argparse
 import csv
-from datetime import datetime
 import json
-from pathlib import Path
 import subprocess
 import sys
+from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat
@@ -13,8 +13,17 @@ from scipy.io import loadmat
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
-from channels.radio import Link
-from channels import nr_mcs
+
+
+def _radio_model():
+    # Este piloto também pode ser chamado como script a partir de gerador_sionna.
+    from channels import nr_mcs
+    from channels.radio import Link
+
+    return Link, nr_mcs
+
+
+Link, nr_mcs = _radio_model()
 
 PROFILES = ("InF-SH", "InF-DH")
 INDICES = range(71, 76)
@@ -52,7 +61,9 @@ def schedule(n):
             "Incompatibilidade temporal",
         )
         check(
-            r.shape == (1000, 100) and (r >= 0).all() and (r.sum(axis=1) == 100).all(),
+            r.shape == (1000, 100)
+            and (r >= 0).all()
+            and (r.sum(axis=1) == 100).all(),
             "Grade de alocação inválida",
         )
         np.testing.assert_array_equal(
@@ -78,11 +89,17 @@ def analyze(h, r):
         taps = h[0, :, ue, rb, np.maximum(0, tick - lag)]
         for power, link in LINKS.items():
             snr = link.snr(taps)
-            check(np.isfinite(snr).all() and (snr > 0).all(), "SNR nula ou não finita")
+            check(
+                np.isfinite(snr).all() and (snr > 0).all(),
+                "SNR nula ou não finita",
+            )
             m = nr_mcs.choose(
                 snr, ids, r.size, link.mcs_block_bits, link.mcs_bler_target
             )
-            check(np.array_equal(m != -2, r.ravel() > 0), "MCS de usuário sem alocação")
+            check(
+                np.array_equal(m != -2, r.ravel() > 0),
+                "MCS de usuário sem alocação",
+            )
             if not lag:
                 # Verificação direta da mesma operação aplicada no simulador.
                 for t in (0, nsteps - 1):
@@ -123,7 +140,8 @@ def read_one(folder, positions, profile, n, r):
     np.testing.assert_array_equal(m["posUEs"], pos)
     if profile == PROFILES[1]:
         sh = loadmat(
-            folder / PROFILES[0] / file.name, variable_names=["posUEs", "velUEs"]
+            folder / PROFILES[0] / file.name,
+            variable_names=["posUEs", "velUEs"],
         )
         for key in ("posUEs", "velUEs"):
             np.testing.assert_array_equal(sh[key], m[key])
@@ -156,7 +174,10 @@ def report(folder, results):
     for profile in PROFILES:
         for power in POWERS:
             allfiles = [results[profile, n][0][power] for n in INDICES]
-            merged = {k: np.concatenate([a[k] for a in allfiles]) for k in allfiles[0]}
+            merged = {
+                k: np.concatenate([a[k] for a in allfiles])
+                for k in allfiles[0]
+            }
             check(
                 merged["db"].size == 500000 and merged["mcs"].size == 350035,
                 "Amostra diferente do diagnóstico anterior",
@@ -165,15 +186,22 @@ def report(folder, results):
                 los = (
                     results[profile, n][1]
                     if n != "todos"
-                    else np.concatenate([results[profile, j][1] for j in INDICES])
+                    else np.concatenate(
+                        [results[profile, j][1] for j in INDICES]
+                    )
                 )
-                for label, lo, hi in zip(LABELS, [0, 0, 30, 70], [100, 30, 70, 100]):
+                for label, lo, hi in zip(
+                    LABELS, [0, 0, 30, 70], [100, 30, 70, 100]
+                ):
                     select = (a["uid"] >= lo) & (a["uid"] < hi)
                     db = a["db"][(a["user"] >= lo) & (a["user"] < hi)]
                     m = a["mcs"][select]
                     q = np.percentile(db, [5, 50, 95])
                     cols = dict(
-                        perfil=profile, canal=n, potencia_dbm=power, grupo=label
+                        perfil=profile,
+                        canal=n,
+                        potencia_dbm=power,
+                        grupo=label,
                     )
                     row = dict(
                         **cols,
@@ -187,7 +215,9 @@ def report(folder, results):
                         mcs27_pct=pct(m == 27),
                         qam256_pct=pct(m >= 20),
                         sem_mcs_pct=pct(m < 0),
-                        eficiencia_media_bps_hz=float(nr_mcs.efficiency(m).mean()),
+                        eficiencia_media_bps_hz=float(
+                            nr_mcs.efficiency(m).mean()
+                        ),
                     )
                     (summary if n == "todos" else individual).append(row)
                     if n != "todos":
@@ -195,7 +225,12 @@ def report(folder, results):
                     counts = np.bincount(m.astype(int) + 1, minlength=29)
                     for k, c in enumerate(counts, start=-1):
                         hist.append(
-                            dict(**cols, mcs=k, n=int(c), percentual=100 * c / len(m))
+                            dict(
+                                **cols,
+                                mcs=k,
+                                n=int(c),
+                                percentual=100 * c / len(m),
+                            )
                         )
                     for lag in LAGS:
                         delta = a[lag][select & (a["tti"] >= lag)]
@@ -230,7 +265,9 @@ def draw(folder, curves, summary, variations):
 
     fig, ax = plt.subplots(2, 2, figsize=(12.5, 8.3), layout="constrained")
     a, b, c, d = ax.ravel()
-    for i, (profile, color) in enumerate(zip(PROFILES, ["#156199", "#bd4b18"])):
+    for i, (profile, color) in enumerate(
+        zip(PROFILES, ["#156199", "#bd4b18"])
+    ):
         db, hist = curves[profile]
         style = dict(color=color, label=profile)
         a.plot(
@@ -240,7 +277,11 @@ def draw(folder, curves, summary, variations):
             **style,
         )
         b.bar(np.arange(-1, 28) + (i - 0.5) * 0.4, hist, width=0.4, **style)
-        s = [r for r in summary if r["perfil"] == profile and r["grupo"] == "Todos"]
+        s = [
+            r
+            for r in summary
+            if r["perfil"] == profile and r["grupo"] == "Todos"
+        ]
         c.plot(POWERS, [r["mcs27_pct"] for r in s], "o-", lw=2.3, **style)
         v = [
             r
@@ -249,7 +290,9 @@ def draw(folder, curves, summary, variations):
             and r["grupo"] == "Todos"
             and r["potencia_dbm"] == 20
         ]
-        d.plot(LAGS, [r["mcs_diferente_pct"] for r in v], "o-", lw=2.3, **style)
+        d.plot(
+            LAGS, [r["mcs_diferente_pct"] for r in v], "o-", lw=2.3, **style
+        )
     for panel, title, xlabel, ylabel in zip(
         ax.ravel(),
         [
@@ -362,7 +405,9 @@ def main():
                 json.dumps(
                     dict(
                         geracao=cmd,
-                        radio=[json.loads(link.stamp()) for link in LINKS.values()],
+                        radio=[
+                            json.loads(link.stamp()) for link in LINKS.values()
+                        ],
                     ),
                     indent=2,
                 ),
@@ -382,10 +427,15 @@ def main():
                         )
                         state["gerados"] += 1
                         status("geracao", item["arquivo"])
-                check(process.wait() == 0, "A geração falhou. Consulte erros.log")
+                check(
+                    process.wait() == 0, "A geração falhou. Consulte erros.log"
+                )
         files = [(profile, n) for n in INDICES for profile in PROFILES]
         check(
-            all((folder / profile / f"sim_{n}.mat").is_file() for profile, n in files),
+            all(
+                (folder / profile / f"sim_{n}.mat").is_file()
+                for profile, n in files
+            ),
             "Lote incompleto",
         )
         state["gerados"] = len(files)

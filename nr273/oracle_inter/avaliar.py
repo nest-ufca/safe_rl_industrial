@@ -1,22 +1,25 @@
 """Avalia o Oracle inter-slice no cenário industrial Sionna, sem treinamento."""
 import argparse
 import csv
-from datetime import datetime
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from time import perf_counter_ns
 
 import numpy as np
 import yaml
 
-from .model import Oracle, SCALE, SLICES, TTI_US, snapshot
+from .model import SCALE, SLICES, TTI_US, Oracle, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def episode(channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolha=False):
+def episode(
+    channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolha=False
+):
     from metricas_tti import packet_metrics
+
     from sixg_radio_mgmt.sixg_radio_mgmt.timed_ues import DELIVERED, TimedUEs
     from traffics.industrial import IndustrialTraffic
 
@@ -44,16 +47,25 @@ def episode(channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolh
         )
     q = TimedUEs(users, TTI_US, cfg["ues"], req)
     if packet_trace is None:
-        traffic = IndustrialTraffic(users, np.random.default_rng(seed), tti_us=TTI_US)
+        traffic = IndustrialTraffic(
+            users, np.random.default_rng(seed), tti_us=TTI_US
+        )
     else:
         # Um traço permite conservar as chegadas dos mesmos UEs ao mudar o mix.
         packet_trace = np.asarray(packet_trace)
-        if (packet_trace.shape != (steps, users) or packet_trace.dtype.kind not in 'iu'
-                or (packet_trace < 0).any()):
-            raise ValueError("Esperadas chegadas inteiras não negativas por TTI e UE")
+        if (
+            packet_trace.shape != (steps, users)
+            or packet_trace.dtype.kind not in "iu"
+            or (packet_trace < 0).any()
+        ):
+            raise ValueError(
+                "Esperadas chegadas inteiras não negativas por TTI e UE"
+            )
     if escolha:
         if link.resources != 273 or not link.nr273:
-            raise ValueError("O Oracle com escolha usa o perfil NR de 273 PRBs")
+            raise ValueError(
+                "O Oracle com escolha usa o perfil NR de 273 PRBs"
+            )
         from .escolha import ChoiceOracle
     solver = ChoiceOracle if escolha else Oracle
     oracle = solver(
@@ -85,12 +97,20 @@ def episode(channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolh
         elapsed = perf_counter_ns() - start
         schedule.fill(0)
         schedule[
-            0, np.repeat(np.arange(users), answer.per_ue), np.arange(link.resources)
+            0,
+            np.repeat(np.arange(users), answer.per_ue),
+            np.arange(link.resources),
         ] = 1
         # Aplicar a ação na implementação original de MCS e FIFO e conferir a previsão.
         efficiency = channel.calc_spectral_eff(schedule, t)
-        obs = q.step(schedule, rates, efficiency, [link.bandwidth_hz], [link.resources],
-                     transport_bits=channel.transport_bits)
+        obs = q.step(
+            schedule,
+            rates,
+            efficiency,
+            [link.bandwidth_hz],
+            [link.resources],
+            transport_bits=channel.transport_bits,
+        )
         if (
             not np.array_equal(obs["pkt_incoming"], arrivals)
             or obs["overflow_pkts"].any()
@@ -101,7 +121,9 @@ def episode(channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolh
             (obs["served_bits"], answer.served),
             (obs["pkt_effective_thr"] * q.pkt_sizes, answer.delivered),
         ):
-            if not np.allclose(members @ actual * SCALE, predicted, atol=1e-4, rtol=0):
+            if not np.allclose(
+                members @ actual * SCALE, predicted, atol=1e-4, rtol=0
+            ):
                 raise RuntimeError(f"Rádio ou fila divergente no TTI {t}")
         obs.update(
             rr_cursor=cursor,
@@ -122,11 +144,16 @@ def episode(channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolh
             obs["feasible_urllc_count"] = np.int32(answer.feasible_urllc)
         if not data:
             data = {
-                k: np.empty((steps, *v.shape), dtype=v.dtype) for k, v in obs.items()
+                k: np.empty((steps, *v.shape), dtype=v.dtype)
+                for k, v in obs.items()
             }
         for key, value in obs.items():
             data[key][t] = value
-        cursor = answer.next_cursor if escolha else (cursor + answer.quotas) % oracle.counts
+        cursor = (
+            answer.next_cursor
+            if escolha
+            else (cursor + answer.quotas) % oracle.counts
+        )
 
     data.update(q.export())
     data.update(channel.radio_export())
@@ -136,22 +163,31 @@ def episode(channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolh
             [goal, req["urllc"]["ue_throughput"], req["mmtc"]["ue_throughput"]]
         ),
         capacity_floors_units=np.array(oracle.floors, dtype=np.int64),
-        policy="oracle_inter_qos_escolha" if escolha else "oracle_inter_qos_rr",
+        policy="oracle_inter_qos_escolha"
+        if escolha
+        else "oracle_inter_qos_rr",
         traffic_seed=seed,
         channel_index=index,
         tti_candidates=len(oracle.quotas),
         units_per_bit=SCALE,
     )
     if escolha:
-        data.update(rr_cursor_end=cursor, intra_labels=np.array(["RR","PF","MT"]),
-                    nominal_actions_per_tti=27*len(oracle.quotas))
+        data.update(
+            rr_cursor_end=cursor,
+            intra_labels=np.array(["RR", "PF", "MT"]),
+            nominal_actions_per_tti=27 * len(oracle.quotas),
+        )
     metrics = packet_metrics(data)
     # Recontar todas as perdas a partir das datas de chegada e entrega.
     # Uma falha pertence ao último TTI permitido, ainda que haja entrega tardia.
     events = data["packet_events"]
     ue = events["ue"]
-    ends = events["t0"] + ((q.deadline_us - q.strict.astype(int)) // TTI_US)[ue]
-    failed = (ends <= steps) & ((events["status"] != DELIVERED) | (events["t1"] > ends))
+    ends = (
+        events["t0"] + ((q.deadline_us - q.strict.astype(int)) // TTI_US)[ue]
+    )
+    failed = (ends <= steps) & (
+        (events["status"] != DELIVERED) | (events["t1"] > ends)
+    )
     expected = np.zeros((steps, 3), dtype=np.int64)
     np.add.at(
         expected,
@@ -175,16 +211,22 @@ def episode(channel, cfg, index, seed, steps, goal, *, packet_trace=None, escolh
 
 def summarize(data, oracle):
     membership = data["slice_ue_assoc"][0]
-    rate = (data["pkt_effective_thr"] * data["packet_bits"]) @ membership.T / TTI_US
+    rate = (
+        (data["pkt_effective_thr"] * data["packet_bits"])
+        @ membership.T
+        / TTI_US
+    )
     cap = data["qos_capacity_units"]
     below = cap[:, :2] < oracle.floors
     misses = data["missed_pkts"] > 0
     out = data["outage_global"]
     critical = data["outage_urllc"]
-    if not np.array_equal(out, below.any(1) | misses.any(1)) or not np.array_equal(
-        critical, below[:, 1] | misses[:, 1]
-    ):
-        raise RuntimeError("A alocação escolhida contradiz a viabilidade das cotas")
+    if not np.array_equal(
+        out, below.any(1) | misses.any(1)
+    ) or not np.array_equal(critical, below[:, 1] | misses[:, 1]):
+        raise RuntimeError(
+            "A alocação escolhida contradiz a viabilidade das cotas"
+        )
     result = dict(
         ttis=len(out),
         cotas_por_tti=len(oracle.quotas),
@@ -210,7 +252,9 @@ def summarize(data, oracle):
             data["buffer_latencies"][:, membership[i].astype(bool)].mean()
         )
         if i < 2:
-            result[s + "_viol_capacidade_pct"] = float(100 * below[:, i].mean())
+            result[s + "_viol_capacidade_pct"] = float(
+                100 * below[:, i].mean()
+            )
     return result
 
 
@@ -222,7 +266,9 @@ def run(args):
         raise ValueError("Use uma configuração Sionna")
     if args.pasta_canais:
         folder = str(args.pasta_canais.resolve(strict=True))
-        cfg["channel"].update(directory=folder, generation_mode="offline", cache=False)
+        cfg["channel"].update(
+            directory=folder, generation_mode="offline", cache=False
+        )
         os.environ["SIONNA_CHANNEL_DIR"] = folder
     maximum = cfg["simulation"]["max_number_steps"]
     steps = maximum if args.passos is None else args.passos
@@ -236,8 +282,15 @@ def run(args):
         or min(args.canais) < 1
         or len(set(args.canais)) != len(args.canais)
     ):
-        raise ValueError("Canais positivos e metas não negativas, sem repetições")
-    ch = QuadrigaChannels(100, 1, np.array(cfg["basestations"]["num_available_rbs"]), root_path=str(ROOT))
+        raise ValueError(
+            "Canais positivos e metas não negativas, sem repetições"
+        )
+    ch = QuadrigaChannels(
+        100,
+        1,
+        np.array(cfg["basestations"]["num_available_rbs"]),
+        root_path=str(ROOT),
+    )
     ch.configure_radio(cfg["basestations"], cfg["radio"])
     ch.configure_source(cfg["channel"], TTI_US, steps)
     out = args.saida
@@ -268,7 +321,9 @@ def run(args):
     done = 0
     status("em andamento", done)
     try:
-        with (out / "por_canal.csv").open("x", encoding="utf8", newline="") as file:
+        with (out / "por_canal.csv").open(
+            "x", encoding="utf8", newline=""
+        ) as file:
             for n, seed in zip(args.canais, plan["sementes"]):
                 ch.episode_channels = ch.read_mat_files(n - 1)
                 ch.validate_sampling(TTI_US, steps)
@@ -282,7 +337,12 @@ def run(args):
                     path = out / ("meta_" + str(goal).replace(".", "p"))
                     path.mkdir(exist_ok=True)
                     np.savez_compressed(path / f"sim_{n}.npz", **data)
-                    row = dict(canal=n, semente=seed, meta_embb_mbps_ue=goal, **metrics)
+                    row = dict(
+                        canal=n,
+                        semente=seed,
+                        meta_embb_mbps_ue=goal,
+                        **metrics,
+                    )
                     if done == 0:
                         writer = csv.DictWriter(file, fieldnames=list(row))
                         writer.writeheader()
@@ -305,10 +365,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("saida", type=Path, help="Nova pasta de resultados")
     parser.add_argument(
-        "--config", type=Path, default=ROOT / "env_config/industrial_sionna.yml"
+        "--config",
+        type=Path,
+        default=ROOT / "env_config/industrial_sionna.yml",
     )
     parser.add_argument(
-        "--pasta-canais", type=Path, help="Usar .mat existentes em modo offline"
+        "--pasta-canais",
+        type=Path,
+        help="Usar .mat existentes em modo offline",
     )
     parser.add_argument(
         "--canais",
@@ -318,9 +382,14 @@ if __name__ == "__main__":
         help="Índices de sim_N, a partir de 1",
     )
     parser.add_argument(
-        "--metas", type=float, nargs="+", help="Taxas requeridas eMBB em Mbps/UE"
+        "--metas",
+        type=float,
+        nargs="+",
+        help="Taxas requeridas eMBB em Mbps/UE",
     )
-    parser.add_argument("--passos", type=int, help="TTIs por episódio. Padrão do YAML")
+    parser.add_argument(
+        "--passos", type=int, help="TTIs por episódio. Padrão do YAML"
+    )
     parser.add_argument(
         "--semente",
         type=int,

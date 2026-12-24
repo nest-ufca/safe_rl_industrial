@@ -1,14 +1,14 @@
 """Testes curtos, sem treino, sem tráfego e sem armazenar uma campanha de canais."""
+import tempfile
 import unittest
 from dataclasses import replace
-import tempfile
 from pathlib import Path
+
+import gerar as g
 import numpy as np
 import torch
 from scipy.io import loadmat, savemat
 from sionna.phy.channel import cir_to_ofdm_channel
-
-import gerar as g
 
 
 class TestIndustrial(unittest.TestCase):
@@ -22,11 +22,15 @@ class TestIndustrial(unittest.TestCase):
         q, w = g.geometry(replace(req, scenario="DH"))
         np.testing.assert_array_equal(p, q)
         np.testing.assert_array_equal(v, w)
-        self.assertFalse(np.array_equal(p, g.geometry(replace(req, index=72))[0]))
+        self.assertFalse(
+            np.array_equal(p, g.geometry(replace(req, index=72))[0])
+        )
         np.testing.assert_allclose(np.linalg.norm(v, axis=1) * 3.6, 3)
         end = p + v * g.DT * req.steps
         self.assertTrue(((end >= 0) & (end <= g.HALL)).all())
-        np.testing.assert_allclose(g.FREQ, np.arange(-49.5, 50, 1) * 1e6, atol=1e-7)
+        np.testing.assert_allclose(
+            g.FREQ, np.arange(-49.5, 50, 1) * 1e6, atol=1e-7
+        )
         self.assertEqual(g.metadata(req)["numOfTTIs"], 1000)
 
     def test_input(self):
@@ -61,14 +65,20 @@ class TestIndustrial(unittest.TestCase):
             np.testing.assert_array_equal(los, los0)
             torch.testing.assert_close(tau, tau0, rtol=0, atol=0)
             self.assertLess(
-                float(torch.linalg.norm(a - ref) / torch.linalg.norm(ref)), 2e-6
+                float(torch.linalg.norm(a - ref) / torch.linalg.norm(ref)),
+                2e-6,
             )
             h = g.frequency_response(a, tau)
             h0 = cir_to_ofdm_channel(
-                torch.tensor(g.FREQ, dtype=torch.float32), ref, tau0, normalize=False
+                torch.tensor(g.FREQ, dtype=torch.float32),
+                ref,
+                tau0,
+                normalize=False,
             )
             h0 = h0[0, :, 0, 0].permute(1, 0, 3, 2).numpy()
-            self.assertLess(np.linalg.norm(h0 - h[0]) / np.linalg.norm(h0), 5e-6)
+            self.assertLess(
+                np.linalg.norm(h0 - h[0]) / np.linalg.norm(h0), 5e-6
+            )
             self.assertGreater(np.max(abs(h[..., 0] - h[..., -1])), 0)
             self.assertGreater(np.max(abs(h[..., 0, :] - h[..., -1, :])), 0)
 
@@ -77,14 +87,15 @@ class TestIndustrial(unittest.TestCase):
         req = g.Request("DH", 71, users=4, steps=9, chunk=5, grid="nr273")
         self.assertEqual(req.seeds(), replace(req, grid="legacy100").seeds())
         freq = g.metadata(req)["frequencyOffsetsHz"]
-        np.testing.assert_array_equal(freq, np.arange(-136,137) * 360000)
+        np.testing.assert_array_equal(freq, np.arange(-136, 137) * 360000)
         a, tau, _ = g.cir(req, *g.geometry(req))
         h = g.frequency_response(a, tau, req.grid)
-        ref = cir_to_ofdm_channel(torch.tensor(freq,dtype=torch.float32),
-                                 a, tau, normalize=False)
-        ref = ref[0,:,0,0].permute(1,0,3,2).numpy()
-        self.assertEqual(h.shape, (1,4,4,273,10))
-        self.assertLess(np.linalg.norm(ref-h[0])/np.linalg.norm(ref), 7e-6)
+        ref = cir_to_ofdm_channel(
+            torch.tensor(freq, dtype=torch.float32), a, tau, normalize=False
+        )
+        ref = ref[0, :, 0, 0].permute(1, 0, 3, 2).numpy()
+        self.assertEqual(h.shape, (1, 4, 4, 273, 10))
+        self.assertLess(np.linalg.norm(ref - h[0]) / np.linalg.norm(ref), 7e-6)
 
     def test_mat_and_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:

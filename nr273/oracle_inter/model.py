@@ -5,8 +5,9 @@ from decimal import Decimal
 from functools import lru_cache
 
 import numpy as np
-from channels import nr_mcs, nr_tbs
 from gerador_sionna import grade
+
+from channels import nr_mcs, nr_tbs
 
 SLICES = ("embb", "urllc", "mmtc")
 TTI_US = 250
@@ -44,7 +45,9 @@ def snapshot(ues, arrivals):
     partial, late, due = np.zeros((3, len(arrivals)), dtype=np.int64)
     for i, q in enumerate(ues.buffers):
         if q.bits + arrivals[i] * q.size > q.limit:
-            raise ValueError("Overflow na admissão. O modelo exige buffer suficiente.")
+            raise ValueError(
+                "Overflow na admissão. O modelo exige buffer suficiente."
+            )
         pending[i] += q.pending
         partial[i] = round(q.partial * SCALE)
         last_birth = now + 1 - windows[i]
@@ -63,8 +66,15 @@ def snapshot(ues, arrivals):
 def rate_floor(mbps, users):
     """Capacidade mínima total do slice em unidades de 1/40 bit por TTI."""
     value = Decimal(str(mbps)) * int(users) * TTI_US * SCALE
-    if not value.is_finite() or value < 0 or value != int(value) or value > 2**52:
-        raise ValueError("Use uma meta não negativa com até quatro casas decimais")
+    if (
+        not value.is_finite()
+        or value < 0
+        or value != int(value)
+        or value > 2**52
+    ):
+        raise ValueError(
+            "Use uma meta não negativa com até quatro casas decimais"
+        )
     return int(value)
 
 
@@ -145,7 +155,9 @@ class _RRPlan:
         users = np.arange(n, dtype=np.int32)
         rr = (users - cursor) % n
         sizes = quota[:, None] // n + (rr < quota[:, None] % n)
-        first = left[:, None] + np.cumsum(sizes, axis=1, dtype=np.int32) - sizes
+        first = (
+            left[:, None] + np.cumsum(sizes, axis=1, dtype=np.int32) - sizes
+        )
         # Mesma faixa do mesmo UE em várias candidatas exige apenas um MCS.
         base = bands + 1
         code = (users * base + first) * base + sizes
@@ -174,7 +186,10 @@ class _RRPlan:
         if self.nr273:
             cap = nr_tbs.bits(idx, self.length) * SCALE
         else:
-            cap = np.rint(10000 * nr_mcs.efficiency(idx)).astype(np.int64) * self.length
+            cap = (
+                np.rint(10000 * nr_mcs.efficiency(idx)).astype(np.int64)
+                * self.length
+            )
         i = sl.start + self.users
         size = state.size[i]
         part = state.partial[i]
@@ -183,7 +198,8 @@ class _RRPlan:
         rescued = np.clip(completed - state.late[i], 0, state.due[i])
         # Sem recursos, nenhum pacote é concluído, mesmo se houver progresso prévio.
         return tuple(
-            x[self.mapping].sum(axis=1) for x in (cap, completed * size, used, rescued)
+            x[self.mapping].sum(axis=1)
+            for x in (cap, completed * size, used, rescued)
         )
 
 
@@ -195,7 +211,9 @@ def _plan(bands, s, n, cursor):
 class Oracle:
     """Decisão pura. O chamador avança o cursor somente depois de aplicar a cota."""
 
-    def __init__(self, counts, bands, embb_mbps, urllc_mbps, block=640, bler=0.1):
+    def __init__(
+        self, counts, bands, embb_mbps, urllc_mbps, block=640, bler=0.1
+    ):
         counts = np.asarray(counts)
         if (
             counts.shape != (3,)
@@ -205,7 +223,9 @@ class Oracle:
             or not isinstance(bands, (int, np.integer))
             or not (1 <= bands <= 100 or bands == grade.PRBS)
         ):
-            raise ValueError("Esperados três slices não vazios e de 1 a 100 recursos ou 273 PRBs")
+            raise ValueError(
+                "Esperados três slices não vazios e de 1 a 100 recursos ou 273 PRBs"
+            )
         self.counts = counts.astype(np.int32)
         self.bands = int(bands)
         self.starts = np.r_[0, self.counts.cumsum()[:-1]]
@@ -232,7 +252,13 @@ class Oracle:
             raise ValueError("A SNR precisa ser linear, finita e não negativa")
         if any(
             x.shape != (len(snr),) or x.dtype.kind not in "iu" or (x < 0).any()
-            for x in (state.pending, state.partial, state.size, state.late, state.due)
+            for x in (
+                state.pending,
+                state.partial,
+                state.size,
+                state.late,
+                state.due,
+            )
         ):
             raise ValueError("Estado da FIFO inválido")
         if (
@@ -250,7 +276,9 @@ class Oracle:
             values = plan.evaluate(
                 snr, state, slice(start, start + count), self.block, self.bler
             )
-            for dest, src in zip((capacity, delivered, served, rescued), values):
+            for dest, src in zip(
+                (capacity, delivered, served, rescued), values
+            ):
                 dest[:, s] = src if s == 1 else src[self.quotas[:, s]]
         missed = due - rescued
         k, feasible, feasible_u = select(

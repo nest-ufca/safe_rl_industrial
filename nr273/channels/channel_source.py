@@ -1,18 +1,20 @@
 """Fonte do canal industrial. O Python do MARLSafe nunca importa o Sionna."""
 import atexit
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import subprocess
+from dataclasses import dataclass
+from pathlib import Path
 from threading import Lock
 
 import numpy as np
-from scipy.io import loadmat
 import yaml
 from gerador_sionna import grade
+from scipy.io import loadmat
 
 PROJECT = Path(__file__).resolve().parents[1]
+
+
 def shape(grid):
     return (1, 4, 100, grade.count(grid), 1001)
 
@@ -67,7 +69,10 @@ class _Worker:
             except (EOFError, BrokenPipeError, ConnectionResetError) as exc:
                 if attempt:
                     raise
-                print(f"Reiniciando gerador do canal {request.get('index')} após {exc!r}",flush=True)
+                print(
+                    f"Reiniciando gerador do canal {request.get('index')} após {exc!r}",
+                    flush=True,
+                )
 
     def _transfer(self, **request):
         with self.lock:
@@ -117,13 +122,19 @@ class _Worker:
                     or request["cache_root"]
                 ):
                     raise ValueError("Resposta inesperada do gerador Sionna.")
-                h = np.empty(shape(request["grid"]), dtype=np.complex64, order="F")
+                h = np.empty(
+                    shape(request["grid"]), dtype=np.complex64, order="F"
+                )
                 dest = memoryview(h.ravel(order="F")).cast("B")
                 offset = 0
                 while offset < h.nbytes:
-                    received = proc.stdout.readinto(dest[offset:offset + 65536])
+                    received = proc.stdout.readinto(
+                        dest[offset : offset + 65536]
+                    )
                     if not received:
-                        raise EOFError(f"Transmissão de H incompleta: {offset}/{h.nbytes} bytes")
+                        raise EOFError(
+                            f"Transmissão de H incompleta: {offset}/{h.nbytes} bytes"
+                        )
                     offset += received
                 return h, info["config"]
             except BaseException:
@@ -154,7 +165,9 @@ class ChannelSource:
     def parse(cls, cfg, root):
         if cfg is None:
             cfg = {}
-        if not isinstance(cfg, dict) or set(cfg) - set(cls.__dataclass_fields__):
+        if not isinstance(cfg, dict) or set(cfg) - set(
+            cls.__dataclass_fields__
+        ):
             raise ValueError(
                 "Seção channel inválida. Campos aceitos: "
                 + ", ".join(cls.__dataclass_fields__)
@@ -163,7 +176,9 @@ class ChannelSource:
         for key in ("directory", "positions_dir"):
             if cfg.get(key) is not None:
                 if not isinstance(cfg[key], str) or not cfg[key].strip():
-                    raise ValueError(f"channel.{key} deve ser uma pasta ou null.")
+                    raise ValueError(
+                        f"channel.{key} deve ser uma pasta ou null."
+                    )
                 cfg[key] = location(root, cfg[key])
         obj = cls(**cfg)
         grade.count(obj.grid)
@@ -180,7 +195,9 @@ class ChannelSource:
         if obj.scenario not in ("InF-SH", "InF-DH"):
             raise ValueError("channel.scenario deve ser InF-SH ou InF-DH.")
         if type(obj.seed) is not int or not 0 <= obj.seed < 2**32:
-            raise ValueError("channel.seed deve ser um inteiro de 0 a 4294967295.")
+            raise ValueError(
+                "channel.seed deve ser um inteiro de 0 a 4294967295."
+            )
         if type(obj.cache) is not bool or (obj.cache and not obj.online):
             raise ValueError(
                 "channel.cache deve ser true ou false. Apenas online admite true."
@@ -194,12 +211,18 @@ class ChannelSource:
     @property
     def directory_env(self):
         return (
-            "SIONNA_CHANNEL_DIR" if self.model == "sionna" else "QUADRIGA_CHANNEL_DIR"
+            "SIONNA_CHANNEL_DIR"
+            if self.model == "sionna"
+            else "QUADRIGA_CHANNEL_DIR"
         )
 
     def folder(self):
         override = os.environ.get(self.directory_env)
-        path = Path(override).expanduser().resolve() if override else self.directory
+        path = (
+            Path(override).expanduser().resolve()
+            if override
+            else self.directory
+        )
         if self.model == "quadriga":
             return path or PROJECT / "channels" / "quadriga_channels"
         path = path or PROJECT / "canais_sionna"
@@ -224,14 +247,67 @@ class ChannelSource:
                 "O gerador Sionna requer radio.mode matched, 100 MHz, 6 GHz, grade coerente (legacy100 ou nr273), 100 UEs e até 1000 TTIs de 250 µs. Veja industrial_sionna.yml."
             )
 
+    def _verify_channel(self, index, file, cached, h, c, mat):
+        expected = dict(
+            channelModel="Sionna PHY",
+            scenarioType=self.scenario,
+            realization=index,
+            seedMaster=self.seed,
+            bandwidth=1e8,
+            carrierFreq=6e9,
+            ttiDuration=0.00025,
+            widthRB=grade.WIDTH_HZ if self.grid == grade.NR else 1e6,
+            numOfTTIs=1000,
+        )
+        if self.grid == grade.NR:
+            expected.update(
+                grade.nr_metadata(),
+                schemaVersion=2,
+                numOfRBs=grade.PRBS,
+                numTotalOfRBs=grade.PRBS,
+                powerAppliedToH=False,
+                noiseAppliedToH=False,
+            )
+            if not np.array_equal(
+                c.get("frequencyOffsetsHz"), grade.offsets(grade.NR)
+            ):
+                raise ValueError(
+                    "Centros de PRB incorretos ou ausentes no traço nr273"
+                )
+        if cached:
+            expected.update(
+                sionnaVersion="2.2.1",
+                tr38901Version="19.2",
+                positionSource="posUEs" if self.positions_dir else "uniform",
+            )
+        for key, value in expected.items():
+            if c.get(key) != value:
+                raise ValueError(
+                    f"{file or 'Sionna'}: {key}={c.get(key)!r}, esperado {value!r}. Confira a pasta, a semente e as posições."
+                )
+        if h.shape != shape(self.grid) or h.dtype != np.complex64:
+            raise ValueError("H do Sionna tem dimensões ou tipo incorretos.")
+        if self.positions_dir and file is not None:
+            assert mat is not None
+            orig = loadmat(
+                self.positions_dir / file.name, variable_names=["posUEs"]
+            )
+            if not np.array_equal(mat["posUEs"], orig["posUEs"]):
+                raise ValueError(
+                    "As posições salvas divergem de channel.positions_dir."
+                )
+
     def load(self, index):
         if not 1 <= index <= 2**31 - 1:
             raise ValueError("Índice de canal inválido.")
         cached = self.online and self.cache
         file = (
-            None if self.online and not cached else self.folder() / f"sim_{index}.mat"
+            None
+            if self.online and not cached
+            else self.folder() / f"sim_{index}.mat"
         )
         created = self.online and (not cached or not file.exists())
+        mat = h = c = None
         if created:
             pair = _worker.run(
                 scenario=self.scenario[4:],
@@ -239,7 +315,7 @@ class ChannelSource:
                 index=index,
                 seed=self.seed,
                 positions=self.positions_dir,
-                cache_root=file.parent.parent if cached else None,
+                cache_root=file.parent.parent if cached and file else None,
             )
             if not cached:
                 h, c = pair
@@ -248,53 +324,28 @@ class ChannelSource:
                 raise FileNotFoundError(
                     f"Canal ausente em {file}. Confira channel.directory ou {self.directory_env}."
                 )
-            mat = loadmat(file, variable_names=["H", "configChannel", "posUEs"])
+            mat = loadmat(
+                file, variable_names=["H", "configChannel", "posUEs"]
+            )
             if "configChannel" not in mat:
                 raise ValueError(f"Metadados ausentes em {file}")
             meta = mat["configChannel"][0, 0]
-            c = {k: meta[k].item() for k in meta.dtype.names if meta[k].size == 1}
-            if self.grid == grade.NR and "frequencyOffsetsHz" in meta.dtype.names:
-                c["frequencyOffsetsHz"] = meta["frequencyOffsetsHz"].reshape(-1)
+            c = {
+                k: meta[k].item()
+                for k in meta.dtype.names
+                if meta[k].size == 1
+            }
+            if (
+                self.grid == grade.NR
+                and "frequencyOffsetsHz" in meta.dtype.names
+            ):
+                c["frequencyOffsetsHz"] = meta["frequencyOffsetsHz"].reshape(
+                    -1
+                )
             h = mat["H"]
+        assert h is not None and c is not None
         if self.model == "sionna":
-            expected = dict(
-                channelModel="Sionna PHY",
-                scenarioType=self.scenario,
-                realization=index,
-                seedMaster=self.seed,
-                bandwidth=1e8,
-                carrierFreq=6e9,
-                ttiDuration=0.00025,
-                widthRB=grade.WIDTH_HZ if self.grid == grade.NR else 1e6,
-                numOfTTIs=1000,
-            )
-            if self.grid == grade.NR:
-                expected.update(grade.nr_metadata(), schemaVersion=2,
-                                numOfRBs=grade.PRBS, numTotalOfRBs=grade.PRBS,
-                                powerAppliedToH=False, noiseAppliedToH=False)
-                if not np.array_equal(c.get("frequencyOffsetsHz"), grade.offsets(grade.NR)):
-                    raise ValueError("Centros de PRB incorretos ou ausentes no traço nr273")
-            if cached:
-                expected.update(
-                    sionnaVersion="2.2.1",
-                    tr38901Version="19.2",
-                    positionSource="posUEs" if self.positions_dir else "uniform",
-                )
-            for key, value in expected.items():
-                if c.get(key) != value:
-                    raise ValueError(
-                        f"{file or 'Sionna'}: {key}={c.get(key)!r}, esperado {value!r}. Confira a pasta, a semente e as posições."
-                    )
-            if h.shape != shape(self.grid) or h.dtype != np.complex64:
-                raise ValueError("H do Sionna tem dimensões ou tipo incorretos.")
-            if self.positions_dir and file is not None:
-                orig = loadmat(
-                    self.positions_dir / file.name, variable_names=["posUEs"]
-                )
-                if not np.array_equal(mat["posUEs"], orig["posUEs"]):
-                    raise ValueError(
-                        "As posições salvas divergem de channel.positions_dir."
-                    )
+            self._verify_channel(index, file, cached, h, c, mat)
         origin = (
             "memory"
             if file is None

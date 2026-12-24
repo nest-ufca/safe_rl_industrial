@@ -1,8 +1,9 @@
 """Leitura de um traço do Sionna pelo ambiente Python já usado no MARLSafe."""
 import argparse
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import numpy as np
 from scipy.io import loadmat
 
@@ -10,8 +11,13 @@ from scipy.io import loadmat
 def validate(path, steps):
     from channels.quadriga import QuadrigaChannels
 
-    if path.parent.name not in ("InF-SH", "InF-DH") or not path.stem.startswith("sim_"):
-        raise ValueError("Esperado um arquivo InF-SH/sim_N.mat ou InF-DH/sim_N.mat.")
+    if path.parent.name not in (
+        "InF-SH",
+        "InF-DH",
+    ) or not path.stem.startswith("sim_"):
+        raise ValueError(
+            "Esperado um arquivo InF-SH/sim_N.mat ou InF-DH/sim_N.mat."
+        )
     n = int(path.stem[4:])
     if n < 1 or path.name != f"sim_{n}.mat":
         raise ValueError("Nome de traço inválido.")
@@ -20,7 +26,8 @@ def validate(path, steps):
         "configChannel"
     ]
     assert (
-        cfg["channelModel"] == "Sionna PHY" and cfg["scenarioType"] == path.parent.name
+        cfg["channelModel"] == "Sionna PHY"
+        and cfg["scenarioType"] == path.parent.name
     )
     assert cfg["numOfTTIs"] == steps and cfg["realization"] == n
     channel = QuadrigaChannels(100, 1, np.array([100]))
@@ -51,8 +58,14 @@ def validate(path, steps):
         # Grade sintética 1 recurso/UE apenas para exercitar o leitor e o MCS.
         mask = np.eye(100)[None, :, :]
         se = channel.calc_spectral_eff(mask, t)
-        assert se.shape == mask.shape and np.all(np.isfinite(se)) and np.all(se >= 0)
-        assert np.all(se[mask == 0] == 0) and np.all(channel.mcs_history[-1] >= -1)
+        assert (
+            se.shape == mask.shape
+            and np.all(np.isfinite(se))
+            and np.all(se >= 0)
+        )
+        assert np.all(se[mask == 0] == 0) and np.all(
+            channel.mcs_history[-1] >= -1
+        )
         assert np.any(se > 0)
     print(
         f"Leitura e MCS OK | {path.parent.name} | H={h.shape} | {channel.sample_us} us | {channel.trace_bandwidth_hz/1e6:g} MHz"

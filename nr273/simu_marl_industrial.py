@@ -1,10 +1,10 @@
 import argparse
 import json
-from ambiente_ic import RecordedEnv
 from pathlib import Path
 
 import numpy as np
 import ray
+from ambiente_ic import RecordedEnv
 from ray import air, tune
 from ray.rllib.algorithms.algorithm import Algorithm
 from ray.rllib.algorithms.ppo import PPOConfig
@@ -16,30 +16,48 @@ from tqdm import tqdm
 
 from agents.marl_safe import MARLSafe
 from associations.industrial import IndustrialAssociation
+from channels.channel_source import prepare_config
 from channels.mimic_quadriga import MimicQuadriga
 from channels.quadriga import QuadrigaChannels
-from channels.channel_source import prepare_config
 from channels.simple import SimpleChannel
 from marl_custom_env import MARLCustomEnv
 from mobilities.simple import SimpleMobility
 from sixg_radio_mgmt import MARLCommEnv
 from traffics.industrial import IndustrialTraffic
 
-parser = argparse.ArgumentParser(description="Treino e teste do MARLSafe industrial.")
+parser = argparse.ArgumentParser(
+    description="Treino e teste do MARLSafe industrial."
+)
 parser.add_argument(
-    "--train-output", type=Path,
+    "--train-output",
+    type=Path,
     help="Executa só o treino 70/10 e grava em uma pasta nova.",
 )
-parser.add_argument("--config", default="industrial", help="Nome do YAML em env_config, sem .yml. Ex.: industrial_sionna")
-parser.add_argument("--channel-dir", type=Path, help="Pasta opcional de arquivos .mat ou cache.")
 parser.add_argument(
-    "--smoke", action="store_true",
+    "--config",
+    default="industrial",
+    help="Nome do YAML em env_config, sem .yml. Ex.: industrial_sionna",
+)
+parser.add_argument(
+    "--channel-dir",
+    type=Path,
+    help="Pasta opcional de arquivos .mat ou cache.",
+)
+parser.add_argument(
+    "--smoke",
+    action="store_true",
     help="Faz um episódio curto de treino e um de validação.",
 )
 args = parser.parse_args()
-train_c = args.config in ("industrial_nr273_c_treino", "industrial_nr273_c_alfa1", "industrial_nr273_c_23")
+train_c = args.config in (
+    "industrial_nr273_c_treino",
+    "industrial_nr273_c_alfa1",
+    "industrial_nr273_c_23",
+)
 if train_c and args.train_output is None:
-    parser.error("Informe --train-output para o treino multimetas do cenário C.")
+    parser.error(
+        "Informe --train-output para o treino multimetas do cenário C."
+    )
 if args.train_output is None and (args.channel_dir is not None or args.smoke):
     parser.error("--channel-dir e --smoke são usados com --train-output.")
 
@@ -82,14 +100,22 @@ if train_output is not None:
     validation_offset = 80 if train_c else train_channels
     if train_c:
         from ambiente_c import metas_de
+
         env_config["metas_embb"] = metas_de(args.config)
     validation_episodes = validation_channels * (
         len(env_config["metas_embb"]) if train_c and not args.smoke else 1
     )
     config_path, channel_dir = prepare_config(
-        Path(env_config["root_path"]), args.config, args.channel_dir,
-        [*range(1,train_channels+1),
-         *range(validation_offset+1,validation_offset+validation_channels+1)],
+        Path(env_config["root_path"]),
+        args.config,
+        args.channel_dir,
+        [
+            *range(1, train_channels + 1),
+            *range(
+                validation_offset + 1,
+                validation_offset + validation_channels + 1,
+            ),
+        ],
     )
     train_output.mkdir(parents=True, exist_ok=False)
     training_flag, enable_restore = True, False
@@ -107,6 +133,7 @@ if train_output is not None:
     EnvClass = RecordedEnv
     if train_c:
         from ambiente_c import CanalC, RecordedEnvC
+
         EnvClass = RecordedEnvC
         env_config["channel_class"] = CanalC
     env_config["tracking_dir"] = str(train_output)
@@ -116,16 +143,17 @@ if train_output is not None:
     if args.smoke:
         env_config["step_limit"] = train_batch_size
         eps_per_iteration = 1
-    (train_output / "industrial.yml").write_bytes(
-        config_path.read_bytes()
-    )
+    (train_output / "industrial.yml").write_bytes(config_path.read_bytes())
     (train_output / "divisao.json").write_text(
         json.dumps(
             {
                 "channel_dir": str(channel_dir) if channel_dir else None,
                 "config": args.config,
                 "train_channels": [1, train_channels],
-                "validation_channels": [validation_offset + 1, validation_offset + validation_channels],
+                "validation_channels": [
+                    validation_offset + 1,
+                    validation_offset + validation_channels,
+                ],
                 "validation_episodes": validation_episodes,
                 "metas_embb": env_config.get("metas_embb"),
                 "epochs": env_config["training_epochs"],
@@ -136,7 +164,8 @@ if train_output is not None:
                 "validacao_semente_base": 20000,
             },
             indent=2,
-        ) + "\n",
+        )
+        + "\n",
         encoding="utf-8",
     )
     ray.init(address="local", include_dashboard=False, num_cpus=2)
@@ -205,9 +234,9 @@ env_config["agent"] = agent
 
 # Training
 if training_flag:
-    evaluation_interval = int(np.rint(
-        env_config["episode_evaluation_freq"] / eps_per_iteration
-    ))
+    evaluation_interval = int(
+        np.rint(env_config["episode_evaluation_freq"] / eps_per_iteration)
+    )
     algo_config = (
         SACConfig()
         .environment(
@@ -256,7 +285,11 @@ if training_flag:
                     ],
                     max_episode_number=(
                         env_config["eval_initial_env_episode"]
-                        + (validation_channels if train_c else env_config["number_evaluation_episodes"])
+                        + (
+                            validation_channels
+                            if train_c
+                            else env_config["number_evaluation_episodes"]
+                        )
                     ),
                 ),
             },
@@ -269,7 +302,9 @@ if training_flag:
         .reporting(
             min_time_s_per_iteration=0,
             min_sample_timesteps_per_iteration=(
-                1000 if train_output is not None and not args.smoke else train_batch_size
+                1000
+                if train_output is not None and not args.smoke
+                else train_batch_size
             ),
         )
     )
@@ -295,12 +330,16 @@ if training_flag:
                     if train_output is not None
                     else f"{read_checkpoint}/{env_config['scenario']}/"
                 ),
-                name="marl_safe_sac" if train_output is not None else env_config["agent"],
+                name="marl_safe_sac"
+                if train_output is not None
+                else env_config["agent"],
                 stop=stop,
                 verbose=1,
                 checkpoint_config=air.CheckpointConfig(
                     checkpoint_frequency=(
-                        (1 if args.smoke else 10) if train_output is not None else 3
+                        (1 if args.smoke else 10)
+                        if train_output is not None
+                        else 3
                     ),
                     checkpoint_at_end=True,
                 ),
@@ -311,20 +350,30 @@ if training_flag:
         if train_output is not None:
             trial = results[0]
             if trial.error:
-                raise RuntimeError("Treino isolado interrompido.") from trial.error
+                raise RuntimeError(
+                    "Treino isolado interrompido."
+                ) from trial.error
             validations = []
             for checkpoint, metrics in trial.best_checkpoints or []:
                 evaluation = metrics.get("evaluation", {})
                 score = evaluation.get("episode_reward_mean")
                 iteration = int(metrics["training_iteration"])
-                if score is None or not np.isfinite(score) or iteration % evaluation_interval:
+                if (
+                    score is None
+                    or not np.isfinite(score)
+                    or iteration % evaluation_interval
+                ):
                     continue
-                validations.append({
-                    "checkpoint": str(Path(checkpoint.path).resolve(strict=True)),
-                    "iteration": iteration,
-                    "training_episodes": int(metrics["episodes_total"]),
-                    "mean_reward": float(score),
-                })
+                validations.append(
+                    {
+                        "checkpoint": str(
+                            Path(checkpoint.path).resolve(strict=True)
+                        ),
+                        "iteration": iteration,
+                        "training_episodes": int(metrics["episodes_total"]),
+                        "mean_reward": float(score),
+                    }
+                )
             if len(validations) != env_config["training_epochs"]:
                 raise RuntimeError(
                     f"Esperava validar {env_config['training_epochs']} checkpoints, "
@@ -333,11 +382,16 @@ if training_flag:
             chosen = max(validations, key=lambda row: row["mean_reward"])
             (train_output / "checkpoint_escolhido.json").write_text(
                 json.dumps(
-                    {"chosen": chosen, "validations": validations}, indent=2,
-                ) + "\n",
+                    {"chosen": chosen, "validations": validations},
+                    indent=2,
+                )
+                + "\n",
                 encoding="utf-8",
             )
-            print(f"Checkpoint escolhido pela validação: {chosen['checkpoint']}", flush=True)
+            print(
+                f"Checkpoint escolhido pela validação: {chosen['checkpoint']}",
+                flush=True,
+            )
     finally:
         if train_output is not None:
             ray.shutdown()

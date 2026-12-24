@@ -1,17 +1,23 @@
 """Figuras de referência do IC, geradas a partir dos dados agregados."""
+import csv
+import sys
 from pathlib import Path
-import csv, sys
-import numpy as np
-import matplotlib
 
-matplotlib.use("Agg")
+import matplotlib
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.ticker import MaxNLocator
+
+plt.switch_backend("Agg")
 
 
 def plot(out, rows, *, xlabel="Requisito de capacidade eMBB (Mbps/UE)"):
     extra = any(r["metodo"] == "Oracle-Escolha" for r in rows)
-    methods = ("MARLSafe", "Oracle-RR", "Oracle-Escolha") if extra else ("MARLSafe", "Oracle-RR")
+    methods = (
+        ("MARLSafe", "Oracle-RR", "Oracle-Escolha")
+        if extra
+        else ("MARLSafe", "Oracle-RR")
+    )
     styles = (("#006a75", "o"), ("#b14c20", "s"), ("#6846a7", "^"))
     names = ("eMBB", "URLLC", "mMTC")
     spec = [
@@ -41,12 +47,15 @@ def plot(out, rows, *, xlabel="Requisito de capacidade eMBB (Mbps/UE)"):
             "04_prazos",
             "Pacotes fora do prazo",
             ["Global", *names],
-            ["falhas_global_pacotes_pct"] + [n.lower() + "_falhas_pct" for n in names],
+            ["falhas_global_pacotes_pct"]
+            + [n.lower() + "_falhas_pct" for n in names],
             ["Pacotes (%)"] * 4,
         ),
         (
             "05_outage",
-            "Outage dos Oracles" if extra else "Outage do Oracle com RR rotativo",
+            "Outage dos Oracles"
+            if extra
+            else "Outage do Oracle com RR rotativo",
             ["Global", "URLLC"],
             ["outage_global_pct", "outage_urllc_pct"],
             ["TTIs (%)"] * 2,
@@ -86,7 +95,11 @@ def plot(out, rows, *, xlabel="Requisito de capacidade eMBB (Mbps/UE)"):
                     marker=mk,
                     markersize=5,
                     linewidth=2,
-                    linestyle={"MARLSafe": "-", "Oracle-RR": "--", "Oracle-Escolha": "-."}[name],
+                    linestyle={
+                        "MARLSafe": "-",
+                        "Oracle-RR": "--",
+                        "Oracle-Escolha": "-.",
+                    }[name],
                 )
             ax.set_title(subtitle, loc="left", weight="bold", fontsize=12)
             ax.set_ylabel(unit)
@@ -135,6 +148,10 @@ if __name__ == "__main__":
     with (path / "resumo.csv").open(encoding="utf8") as f:
         rows = list(csv.DictReader(f))
         if {r["metodo"] for r in rows} == {"MARLSafe", "Oracle-Escolha"}:
-            plot(path, rows, xlabel=f"Oferta e meta eMBB (Mbps/UE)   ·   {rows[0]['canais']} canais")
+            plot(
+                path,
+                rows,
+                xlabel=f"Oferta e meta eMBB (Mbps/UE)   ·   {rows[0]['canais']} canais",
+            )
         else:
             plot(path, rows)

@@ -1,6 +1,8 @@
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
+
 import numpy as np
+
 from agents.common import _available_bits
 from agents.marl_safe import MARLSafe
 from sixg_radio_mgmt import MARLCommEnv
@@ -40,7 +42,9 @@ class ObservationTest(unittest.TestCase):
         np.testing.assert_allclose(a.last_measured_se, [5, 2, 1])
         env.comm_env.step_number = 2
         data["sched_decision"] = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 1]]])
-        data["spectral_efficiencies"] = np.array([[[0.0, 0, 0], [0, 0, 0], [0, 2, 4]]])
+        data["spectral_efficiencies"] = np.array(
+            [[[0.0, 0, 0], [0, 0, 0], [0, 2, 4]]]
+        )
         a.obs_space_format(data)
         np.testing.assert_allclose(a.last_measured_se, [5, 0, 3])
         np.testing.assert_allclose(

@@ -1,7 +1,13 @@
 """Avalia um checkpoint MARLSafe e o Oracle RR por pares. Não treina."""
-import argparse, csv, gc, json, os, shutil
+import argparse
+import csv
+import gc
+import json
+import os
+import shutil
 from datetime import datetime
 from pathlib import Path
+
 import numpy as np
 import yaml
 
@@ -13,13 +19,18 @@ GOALS = (6, 8, 10, 11, 12, 13, 14, 16)
 
 def metrics(d):
     from metricas_tti import packet_metrics
+
     from sixg_radio_mgmt.sixg_radio_mgmt.timed_ues import DELIVERED
 
     out = packet_metrics(d)
     n = int(d["elapsed_steps"])
     bits = d["packet_bits"]
     step = int(d["tti_us"])
-    assert n == len(d["capacity_bits"]) and step == 250 and not d["overflow_pkts"].any()
+    assert (
+        n == len(d["capacity_bits"])
+        and step == 250
+        and not d["overflow_pkts"].any()
+    )
     np.testing.assert_array_equal(
         d["pkt_incoming"].sum(0),
         d["pkt_effective_thr"].sum(0)
@@ -27,21 +38,35 @@ def metrics(d):
         + d["pending_pkts"][-1],
     )
     members = np.asarray(d["slice_ue_assoc"][0])
-    if (members.shape != (3, len(bits)) or not np.isin(members, [0, 1]).all()
-            or not (members.sum(0) == 1).all() or not members.any(1).all()):
-        raise ValueError("Esperados três slices não vazios e um serviço por UE")
+    if (
+        members.shape != (3, len(bits))
+        or not np.isin(members, [0, 1]).all()
+        or not (members.sum(0) == 1).all()
+        or not members.any(1).all()
+    ):
+        raise ValueError(
+            "Esperados três slices não vazios e um serviço por UE"
+        )
     count = members.sum(1).astype(int)
     labels = members.argmax(0)
 
     def by_slice(a):
         return np.column_stack([a[:, labels == i].sum(1) for i in range(3)])
 
-    np.testing.assert_array_equal(by_slice(d["rbs_per_ue"]), d["rbs_per_slice"])
+    np.testing.assert_array_equal(
+        by_slice(d["rbs_per_ue"]), d["rbs_per_slice"]
+    )
     grid = json.loads(str(d["radio_json"]))["resources"]
-    assert grid in (100, 273) and np.all(d["rbs_per_slice"].sum(axis=1) == grid)
+    assert grid in (100, 273) and np.all(
+        d["rbs_per_slice"].sum(axis=1) == grid
+    )
     if grid == 273:
         from channels.nr_tbs import bits as tbs_bits
-        np.testing.assert_array_equal(d["capacity_bits"], tbs_bits(d["mcs_per_ue"], d["rbs_per_ue"].astype(int)))
+
+        np.testing.assert_array_equal(
+            d["capacity_bits"],
+            tbs_bits(d["mcs_per_ue"], d["rbs_per_ue"].astype(int)),
+        )
     rate = by_slice(d["pkt_effective_thr"] * bits) / step
     capacity = by_slice(np.rint(d["capacity_bits"] * 40).astype(np.int64))
     low = capacity < np.rint(
@@ -49,7 +74,10 @@ def metrics(d):
     ).astype(np.int64)
     ev = d["packet_events"]
     ue = ev["ue"]
-    end = ev["t0"] + ((d["deadline_us"] - d["strict_deadline"].astype(int)) // step)[ue]
+    end = (
+        ev["t0"]
+        + ((d["deadline_us"] - d["strict_deadline"].astype(int)) // step)[ue]
+    )
     missed = (end <= n) & ((ev["status"] != DELIVERED) | (ev["t1"] > end))
     losses = np.zeros((n, 3), np.int64)
     np.add.at(
@@ -90,7 +118,7 @@ def metrics(d):
 
 
 def read_policies(path):
-    from avaliar_atrasos_local import Policy, ObsPreprocessorConnector
+    from avaliar_atrasos_local import ObsPreprocessorConnector, Policy
 
     pol = Policy.from_checkpoint(str(path))
     if set(pol) != {"inter_slice_sched", "intra_slice_sched"}:
@@ -124,7 +152,11 @@ def aggregate(rows, methods=METHODS):
     output = []
     for method in methods:
         for goal in sorted({r["meta_embb"] for r in rows}):
-            part = [r for r in rows if r["metodo"] == method and r["meta_embb"] == goal]
+            part = [
+                r
+                for r in rows
+                if r["metodo"] == method and r["meta_embb"] == goal
+            ]
             a = dict(
                 metodo=method,
                 meta_embb=goal,
@@ -148,18 +180,30 @@ def aggregate(rows, methods=METHODS):
     return output
 
 
-def run(out, checkpoint, folder, channels, goals, steps, seed, config_name="industrial_ic"):
+def run(
+    out,
+    checkpoint,
+    folder,
+    channels,
+    goals,
+    steps,
+    seed,
+    config_name="industrial_ic",
+):
     if not __debug__:
         raise ValueError("Use o modo padrão de verificação")
     import torch
-    from channels.quadriga import QuadrigaChannels
     from avaliar_atrasos_local import evaluate
     from oracle_inter.avaliar import episode
+
+    from channels.quadriga import QuadrigaChannels
 
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     cfg = yaml.safe_load(
-        (ROOT / "env_config" / (config_name + ".yml")).read_text(encoding="utf8")
+        (ROOT / "env_config" / (config_name + ".yml")).read_text(
+            encoding="utf8"
+        )
     )
     folder = folder.resolve(strict=True)
     os.environ["SIONNA_CHANNEL_DIR"] = str(folder)
@@ -195,7 +239,9 @@ def run(out, checkpoint, folder, channels, goals, steps, seed, config_name="indu
                     estado=state,
                     pares=len(rows) // 2,
                     total=len(channels) * len(goals),
-                    hora=datetime.now().astimezone().isoformat(timespec="seconds"),
+                    hora=datetime.now()
+                    .astimezone()
+                    .isoformat(timespec="seconds"),
                     erro=err,
                 ),
                 indent=2,
@@ -208,7 +254,12 @@ def run(out, checkpoint, folder, channels, goals, steps, seed, config_name="indu
     try:
         policies = read_policies(checkpoint)
         for j, n in enumerate(channels):
-            ch = QuadrigaChannels(100, 1, np.array(cfg["basestations"]["num_available_rbs"]), root_path=str(ROOT))
+            ch = QuadrigaChannels(
+                100,
+                1,
+                np.array(cfg["basestations"]["num_available_rbs"]),
+                root_path=str(ROOT),
+            )
             ch.configure_radio(cfg["basestations"], cfg["radio"])
             ch.configure_source(cfg["channel"], 250, steps)
             ch.episode_channels = ch.read_mat_files(n - 1)
@@ -233,11 +284,15 @@ def run(out, checkpoint, folder, channels, goals, steps, seed, config_name="indu
                 )
                 oracle, _ = episode(ch, cfg, n, current, steps, goal)
                 np.savez_compressed(path / METHODS[1] / filename, **oracle)
-                with np.load(path / METHODS[0] / filename, allow_pickle=False) as m:
+                with np.load(
+                    path / METHODS[0] / filename, allow_pickle=False
+                ) as m:
                     if arrivals is None:
                         arrivals = m["pkt_incoming"]
                     np.testing.assert_array_equal(m["pkt_incoming"], arrivals)
-                    np.testing.assert_array_equal(m["targets_mbps"], [goal, 5, 0.1])
+                    np.testing.assert_array_equal(
+                        m["targets_mbps"], [goal, 5, 0.1]
+                    )
                     for k in (
                         "radio_json",
                         "channel_source_json",
@@ -250,7 +305,9 @@ def run(out, checkpoint, folder, channels, goals, steps, seed, config_name="indu
                         "tti_us",
                         "elapsed_steps",
                     ):
-                        np.testing.assert_array_equal(m[k], oracle[k], err_msg=k)
+                        np.testing.assert_array_equal(
+                            m[k], oracle[k], err_msg=k
+                        )
                     for name, data in zip(METHODS, (m, oracle)):
                         rows.append(
                             dict(
@@ -287,7 +344,11 @@ if __name__ == "__main__":
     p.add_argument("--metas", type=int, nargs="+", default=list(GOALS))
     p.add_argument("--passos", type=int, default=1000)
     p.add_argument("--semente", type=int, default=30081)
-    p.add_argument("--config", choices=["industrial_ic","industrial_nr273"], default="industrial_ic")
+    p.add_argument(
+        "--config",
+        choices=["industrial_ic", "industrial_nr273"],
+        default="industrial_ic",
+    )
     a = p.parse_args()
     run(
         a.saida,

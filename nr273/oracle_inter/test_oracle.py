@@ -1,11 +1,12 @@
 """Referência escalar independente e casos de fronteira. Execute com unittest."""
-from fractions import Fraction
 import unittest
+from fractions import Fraction
 
 import numpy as np
 
 from channels import nr_mcs
-from .model import Oracle, State, SCALE, select, snapshot, rate_floor
+
+from .model import SCALE, Oracle, State, rate_floor, select, snapshot
 
 
 def reference(snr, state, counts, cursor, goals):
@@ -62,11 +63,19 @@ def reference(snr, state, counts, cursor, goals):
 
 class Tests(unittest.TestCase):
     def decide(
-        self, caps, delivered, losses, due=(0, 0, 0), floors=(100, 100), used=None
+        self,
+        caps,
+        delivered,
+        losses,
+        due=(0, 0, 0),
+        floors=(100, 100),
+        used=None,
     ):
         good = np.asarray(delivered, dtype=np.int64)[:, None]
         used = good if used is None else np.asarray(used)[:, None]
-        return select(np.array(caps), good, used, np.array(losses), due, floors)
+        return select(
+            np.array(caps), good, used, np.array(losses), due, floors
+        )
 
     def test_feasible_maximizes_completed_packets(self):
         self.assertEqual(
@@ -106,7 +115,11 @@ class Tests(unittest.TestCase):
     def test_zero_targets_and_partial_tiebreak(self):
         self.assertEqual(
             self.decide(
-                [[0, 0, 0]] * 2, [0, 0], [[0, 0, 0]] * 2, floors=(0, 0), used=[0, 5]
+                [[0, 0, 0]] * 2,
+                [0, 0],
+                [[0, 0, 0]] * 2,
+                floors=(0, 0),
+                used=[0, 5],
             ),
             (1, 2, 2),
         )
@@ -117,7 +130,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(np.unique(o.quotas, axis=0)), 5151)
         self.assertTrue((o.quotas.sum(1) == 100).all())
         z = np.zeros(100, dtype=int)
-        dec = o.solve(np.zeros((100, 100)), State(z, z, z + 12800, z, z), [1, 2, 3])
+        dec = o.solve(
+            np.zeros((100, 100)), State(z, z, z + 12800, z, z), [1, 2, 3]
+        )
         self.assertTrue(dec.outage_global and dec.outage_urllc)
         self.assertEqual(dec.delivered.sum(), 0)
         self.assertEqual(dec.missed.sum(), 0)
@@ -153,8 +168,11 @@ class Tests(unittest.TestCase):
     def test_integrated_full_outage(self):
         # Canal nulo para exercitar ambas as inviabilidades e a censura final.
         from pathlib import Path
+
         import yaml
+
         from channels.quadriga import QuadrigaChannels
+
         from .avaliar import episode
 
         cfg = yaml.safe_load(
@@ -162,7 +180,11 @@ class Tests(unittest.TestCase):
         )
         ch = QuadrigaChannels(100, 1, np.array([100]))
         ch.configure_radio(cfg["basestations"], cfg["radio"])
-        ch.sample_us, ch.trace_bandwidth_hz, ch.trace_carrier_hz = 250, 1e8, 6e9
+        ch.sample_us, ch.trace_bandwidth_hz, ch.trace_carrier_hz = (
+            250,
+            1e8,
+            6e9,
+        )
         ch.trace_power_dbm, ch.trace_width_field_hz = 20, 1e6
         ch.episode_channels = np.zeros((1, 4, 100, 100, 6), dtype=np.complex64)
         data, metrics = episode(ch, cfg, 71, 15, 6, 12.5)
@@ -203,7 +225,10 @@ class Tests(unittest.TestCase):
         for i in range(24):
             counts = [2, 3, 2]
             n, b = sum(counts), 8
-            goals = [float(rng.choice([0, 1.25, 5, 12])), float(rng.choice([0, 2, 5]))]
+            goals = [
+                float(rng.choice([0, 1.25, 5, 12])),
+                float(rng.choice([0, 2, 5])),
+            ]
             o = Oracle(counts, b, *goals)
             snr = 10 ** rng.uniform(-1, 4, (n, b))
             if i % 4 == 0:
@@ -216,9 +241,11 @@ class Tests(unittest.TestCase):
             due = rng.integers(0, pending - late + 1)
             state = State(pending, partial, size, late, due)
             ans = o.solve(snr, state, cursor)
-            (quotas, r, cap, due, misses, delivered, used), all_ok, u_ok = reference(
-                snr, state, counts, cursor, goals
-            )
+            (
+                (quotas, r, cap, due, misses, delivered, used),
+                all_ok,
+                u_ok,
+            ) = reference(snr, state, counts, cursor, goals)
             for got, want in [
                 (ans.quotas, quotas),
                 (ans.per_ue, r),
@@ -227,8 +254,12 @@ class Tests(unittest.TestCase):
                 (ans.missed, misses),
             ]:
                 np.testing.assert_array_equal(got, want)
-            self.assertEqual((ans.delivered.sum(), ans.served.sum()), (delivered, used))
-            self.assertEqual((ans.feasible, ans.feasible_urllc), (all_ok, u_ok))
+            self.assertEqual(
+                (ans.delivered.sum(), ans.served.sum()), (delivered, used)
+            )
+            self.assertEqual(
+                (ans.feasible, ans.feasible_urllc), (all_ok, u_ok)
+            )
 
 
 if __name__ == "__main__":

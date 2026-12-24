@@ -1,11 +1,11 @@
 """Traços industriais 3GPP InF-SH/DH para o leitor MAT do simulador MARLSafe."""
 import argparse
-from dataclasses import dataclass
-from importlib.metadata import version
-from pathlib import Path
 import json
 import os
 import tempfile
+from dataclasses import dataclass
+from importlib.metadata import version
+from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat, savemat
@@ -48,7 +48,9 @@ class Request:
         if self.scenario not in ("SH", "DH"):
             raise ValueError("Escolha SH ou DH.")
         if not (1 <= self.index <= 2**31 - 1 and 0 <= self.seed < 2**32):
-            raise ValueError("O índice começa em 1 e a semente deve caber em 32 bits.")
+            raise ValueError(
+                "O índice começa em 1 e a semente deve caber em 32 bits."
+            )
         if not (
             1 <= self.steps <= 1000
             and 1 <= self.users <= NUE
@@ -66,7 +68,9 @@ def geometry(req):
     seed_pos, seed_vel, _ = req.seeds()
     if req.positions is None:
         pos = np.random.default_rng(seed_pos).uniform(
-            [0, 0, UE_HEIGHT], [HALL[0], HALL[1], UE_HEIGHT], size=(req.users, 3)
+            [0, 0, UE_HEIGHT],
+            [HALL[0], HALL[1], UE_HEIGHT],
+            size=(req.users, 3),
         )
     else:
         f = req.positions / f"sim_{req.index}.mat"
@@ -82,7 +86,9 @@ def geometry(req):
         or (pos > HALL).any()
         or not np.allclose(pos[:, 2], UE_HEIGHT, rtol=0, atol=1e-5)
     ):
-        raise ValueError("Posições incompatíveis com hall_2 ou altura de UE inválida.")
+        raise ValueError(
+            "Posições incompatíveis com hall_2 ou altura de UE inválida."
+        )
     # Direções lineares que mantêm o segmento dentro da área durante o episódio.
     rng = np.random.default_rng(seed_vel)
     v = np.zeros_like(pos)
@@ -96,7 +102,9 @@ def geometry(req):
         pending = pending[((end < 0) | (end > HALL)).any(axis=1)]
         if not len(pending):
             return pos, v
-    raise RuntimeError("Falha ao sortear direções de movimento dentro do galpão.")
+    raise RuntimeError(
+        "Falha ao sortear direções de movimento dentro do galpão."
+    )
 
 
 # Densidade, tamanho e altura efetiva dos obstáculos, conforme os dois padrões InF.
@@ -105,10 +113,12 @@ CLUTTER = {"SH": (0.20, 10.0, 2.0), "DH": (0.60, 2.0, 6.0)}
 
 def cir(req, pos, vel):
     if version("sionna-no-rt") != SIONNA_VERSION:
-        raise RuntimeError("Use o ambiente isolado especificado em requirements.txt.")
+        raise RuntimeError(
+            "Use o ambiente isolado especificado em requirements.txt."
+        )
     import torch
     from sionna.phy import config
-    from sionna.phy.channel.tr38901 import PanelArray, InF
+    from sionna.phy.channel.tr38901 import InF, PanelArray
     from sionna.phy.channel.tr38901.channel_coefficients import (
         ChannelCoefficientsGenerator,
     )
@@ -127,7 +137,9 @@ def cir(req, pos, vel):
                     merged = part.new_empty((*part.shape[:-1], t.numel()))
                     delays = delay
                 elif not torch.equal(delay, delays):
-                    raise RuntimeError("O conjunto de percursos mudou entre blocos.")
+                    raise RuntimeError(
+                        "O conjunto de percursos mudou entre blocos."
+                    )
                 merged[..., start:stop] = part
             return merged, delays
 
@@ -149,7 +161,10 @@ def cir(req, pos, vel):
         **common,
     )
     rx = PanelArray(
-        num_rows_per_panel=1, num_cols_per_panel=1, antenna_pattern="omni", **common
+        num_rows_per_panel=1,
+        num_cols_per_panel=1,
+        antenna_pattern="omni",
+        **common,
     )
     density, size, height = CLUTTER[req.scenario]
     model = InF(
@@ -179,7 +194,9 @@ def cir(req, pos, vel):
         )
 
     def batch(x):
-        return torch.as_tensor(x, dtype=torch.float32, device=device).unsqueeze(0)
+        return torch.as_tensor(
+            x, dtype=torch.float32, device=device
+        ).unsqueeze(0)
 
     model.set_topology(
         ut_loc=batch(pos),
@@ -206,11 +223,16 @@ def frequency_response(a, tau, grid=grade.LEGACY):
         raise ValueError("Formato de CIR incompatível.")
     f = torch.as_tensor(grade.offsets(grid), dtype=torch.float64)
     users = a.shape[1]
-    h = np.empty((1, 4, users, len(f), a.shape[-1]), dtype=np.complex64, order="F")
+    h = np.empty(
+        (1, 4, users, len(f), a.shape[-1]), dtype=np.complex64, order="F"
+    )
     for j in range(0, users, 5):
         sl = slice(j, j + 5)
         angles = (
-            -2 * torch.pi * tau[0, sl, 0, :].double()[:, None, :] * f[None, :, None]
+            -2
+            * torch.pi
+            * tau[0, sl, 0, :].double()[:, None, :]
+            * f[None, :, None]
         )
         taps = torch.polar(torch.ones_like(angles), angles).to(a.dtype)
         # Uma soma coerente dos percursos por frequência, sem normalizar o ganho.
@@ -295,14 +317,22 @@ def build(req):
         a, tau, los = cir(req, pos, vel)
         h = frequency_response(a, tau, req.grid)
         del a, tau
-    if h.shape != (1, 4, req.users, grade.count(req.grid), req.steps + 1) or los.shape != (req.users,):
+    if h.shape != (
+        1,
+        4,
+        req.users,
+        grade.count(req.grid),
+        req.steps + 1,
+    ) or los.shape != (req.users,):
         raise ValueError("Dimensões de saída incorretas.")
     for start in range(0, req.steps + 1, 32):
         block = h[..., start : start + 32]
         if not np.isfinite(block).all() or not np.all(
             np.any(block != 0, axis=(0, 1, 3, 4))
         ):
-            raise ValueError("Coeficientes nulos ou não finitos para algum UE.")
+            raise ValueError(
+                "Coeficientes nulos ou não finitos para algum UE."
+            )
     return dict(
         H=h,
         posUEs=pos.T,
@@ -333,7 +363,7 @@ def generate(root, req):
             do_compression=False,
             long_field_names=True,
         )
-        with name.open('r+b') as saved:
+        with name.open("r+b") as saved:
             os.fsync(saved.fileno())
         if os.name == "nt":
             os.rename(name, dest)
@@ -353,7 +383,8 @@ def generate(root, req):
 
 def main():
     arg = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
+        description=__doc__,
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     arg.add_argument(
         "--saida",
@@ -367,7 +398,9 @@ def main():
         choices=("SH", "DH", "ambos"),
         help="Obstáculos esparsos ou densos.",
     )
-    arg.add_argument("--inicio", type=int, default=1, help="Número do primeiro sim_N.")
+    arg.add_argument(
+        "--inicio", type=int, default=1, help="Número do primeiro sim_N."
+    )
     arg.add_argument(
         "--quantidade", type=int, default=1, help="Realizações por cenário."
     )
@@ -384,8 +417,12 @@ def main():
     arg.add_argument(
         "--threads", type=int, default=2, help="Threads de CPU do PyTorch."
     )
-    arg.add_argument("--grade", choices=[grade.LEGACY, grade.NR], default=grade.LEGACY,
-                     help="legacy100 usa 100 sub-bandas. nr273 usa PRBs de 360 kHz.")
+    arg.add_argument(
+        "--grade",
+        choices=[grade.LEGACY, grade.NR],
+        default=grade.LEGACY,
+        help="legacy100 usa 100 sub-bandas. nr273 usa PRBs de 360 kHz.",
+    )
     args = arg.parse_args()
     if args.quantidade < 1 or args.threads < 1:
         arg.error("A quantidade e o número de threads devem ser positivos.")
@@ -414,7 +451,10 @@ def main():
 
     torch.set_num_threads(args.threads)
     for req in reqs:
-        print(json.dumps(generate(args.saida, req), ensure_ascii=False), flush=True)
+        print(
+            json.dumps(generate(args.saida, req), ensure_ascii=False),
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

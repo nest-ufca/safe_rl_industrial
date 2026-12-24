@@ -31,7 +31,13 @@ def offsets(grid):
 
 
 def nr_metadata():
-    return dict(gridProfile=NR, subcarrierSpacingHz=SCS_HZ,
-                subcarriersPerPRB=SUBCARRIERS, occupiedBandwidthHz=USED_HZ,
-                ofdmSymbolsPerTTI=SYMBOLS, ofdmSymbolsPerSlot=SLOT_SYMBOLS,
-                cyclicPrefix="normal", samplesPerPRB=1)
+    return dict(
+        gridProfile=NR,
+        subcarrierSpacingHz=SCS_HZ,
+        subcarriersPerPRB=SUBCARRIERS,
+        occupiedBandwidthHz=USED_HZ,
+        ofdmSymbolsPerTTI=SYMBOLS,
+        ofdmSymbolsPerSlot=SLOT_SYMBOLS,
+        cyclicPrefix="normal",
+        samplesPerPRB=1,
+    )

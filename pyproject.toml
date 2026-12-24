@@ -38,3 +38,5 @@ exclude = '''
 [tool.pyright]
 include = ["./"]
 useLibraryCodeForTypes = true
+# Cada simulador possui seus próprios módulos agents, channels e sixg_radio_mgmt.
+executionEnvironments = [{ root = "nr273" }, { root = "." }]

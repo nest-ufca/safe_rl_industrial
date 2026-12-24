@@ -1,15 +1,17 @@
 """Processo isolado do Sionna. Um pedido por episódio via entrada padrão."""
 import contextlib
 import json
-from pathlib import Path
 import sys
 import traceback
+from pathlib import Path
 
 from gerar import Request, build, generate
 
 
 def respond(stream, **fields):
-    stream.write((json.dumps(fields, ensure_ascii=True) + "\n").encode("ascii"))
+    stream.write(
+        (json.dumps(fields, ensure_ascii=True) + "\n").encode("ascii")
+    )
     stream.flush()
 
 
@@ -17,10 +19,16 @@ def send_response(stream, h, meta):
     # O pipe do Windows pode recusar uma única escrita de centenas de MB.
     data = memoryview(h.ravel(order="F")).cast("B")
     try:
-        respond(stream, kind="memory", config=meta, shape=h.shape, dtype=str(h.dtype))
+        respond(
+            stream,
+            kind="memory",
+            config=meta,
+            shape=h.shape,
+            dtype=str(h.dtype),
+        )
         offset = 0
         while offset < len(data):
-            sent = stream.write(data[offset:offset + 65536])
+            sent = stream.write(data[offset : offset + 65536])
             if not sent:
                 raise BrokenPipeError("Envio de H sem progresso")
             offset += sent
@@ -37,7 +45,7 @@ def episode(line, stream):
         msg["scenario"],
         msg["index"],
         seed=msg["seed"],
-        grid=msg.get("grid","legacy100"),
+        grid=msg.get("grid", "legacy100"),
         positions=Path(msg["positions"]) if msg["positions"] else None,
     )
     if msg["cache_root"]:
@@ -55,7 +63,9 @@ def episode(line, stream):
         for k, v in data["configChannel"].items()
         if isinstance(v, (str, int, float, bool))
     }
-    meta["frequencyOffsetsHz"] = data["configChannel"]["frequencyOffsetsHz"].tolist()
+    meta["frequencyOffsetsHz"] = data["configChannel"][
+        "frequencyOffsetsHz"
+    ].tolist()
     send_response(stream, h, meta)
 
 
